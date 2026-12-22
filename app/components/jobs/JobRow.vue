@@ -4,8 +4,8 @@ import type { Job } from '~/types/domain'
 const props = defineProps<{ job: Job; compact?: boolean }>()
 const store = usePrototypeStore()
 const product = computed(() => store.data.products.find(p=>p.id===props.job.productId)?.name || 'Print order')
-const buyer = computed(() => store.data.buyers.find(p=>p.id===props.job.buyerId)?.name || 'Buyer')
-const manager = computed(() => store.data.managers.find(p=>p.id===props.job.managerId)?.name || 'Manager')
+const buyer = computed(() => store.view.buyers.find(p=>p.id===props.job.buyerId)?.name || 'Buyer')
+const manager = computed(() => store.view.managers.find(p=>p.id===props.job.managerId)?.name || 'Manager')
 const due = computed(() => new Intl.DateTimeFormat('en-KE',{day:'numeric',month:'short'}).format(new Date(props.job.expectedDate)))
 const displayStatus = computed(() => {
  if(store.role!=='buyer') return props.job.status
@@ -32,7 +32,7 @@ const nextStep = computed(() => {
 const ownerLabel = computed(() => store.role==='buyer'?(props.job.actionOwner==='Buyer'?'You':props.job.actionOwner==='None'?'No one':'Your Printy manager'):props.job.actionOwner)
 </script>
 <template>
- <NuxtLink :to="`/${store.role}/jobs/${job.id}`" class="group block border-b border-[#eee9e2] px-4 py-4 transition hover:bg-[#fbfaf7] last:border-b-0 sm:px-5">
+ <NuxtLink :to="`/${store.role}/jobs/${job.id}`" class="group block border-b border-[var(--hairline)] px-4 py-4 transition hover:bg-[#fbf9f3] last:border-b-0 sm:px-5">
   <div class="flex items-start justify-between gap-3">
    <div class="min-w-0 flex-1">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1"><span class="text-[11px] font-bold tracking-wide text-muted">{{ job.code }}</span><span class="text-line">·</span><span class="truncate font-semibold text-ink">{{ product }}</span><span class="text-xs text-muted">× {{ job.quantity.toLocaleString() }}</span></div>

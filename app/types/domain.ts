@@ -7,11 +7,13 @@ export interface Manager { id: string; userId: string; name: string; initials: s
 export interface Printer { id: string; name: string; shopId: string; role: 'printer'; initials: string; capabilities: string[]; status: string }
 export interface JobEvent { id: string; stage: MacroStage; title: string; description: string; actor: string; at: string }
 export interface Job {
+  /** Printer assignments in order. Recorded on assign, decline and reassign; earlier entries are kept. */
+  assignmentHistory?: { printerId: string; shopId: string | null; state: 'assigned' | 'declined'; at: string }[]
   id: string; code: string; quoteId: string; requestId: string; buyerId: string; managerId: string; printerId: string | null; shopId: string | null; productId: string; quantity: number; specifications: Record<string, string>; stage: MacroStage; status: string; detailState: string; actionOwner: string; nextAction: string; expectedDate: string; createdAt: string; updatedAt: string; exception: boolean; timeline: JobEvent[]; deliveryAddress: string
 }
 export interface Quote { id: string; requestId: string; buyerId: string; managerId: string; jobId: string; revision: number; status: string; total: number; currency: string; validUntil: string; estimateLabel: string; lineItems: { label: string; quantity: number; total: number }[]; customerNote: string; history: { revision: number; total: number; createdAt: string; note: string }[]; internal: { shopId: string; productionCost: number; managerMarkup: number; printyFee: number } }
 export interface Artwork { id: string; jobId: string; fileName: string; fileType: string; size: string; version: number; uploadedAt: string; uploadedBy: string; reviewState: string; reviewNote: string; demoFile: boolean }
-export interface Payment { id: string; jobId: string; buyerId: string; amount: number; method: string; state: PaymentState; reference: string | null; payerPhone?: string; createdAt: string; attempts: { attempt: number; state: string; at: string }[] }
+export interface Payment { id: string; jobId: string; buyerId: string; amount: number; method: string; state: PaymentState; reference: string | null; payerPhone?: string; createdAt: string; attempts: { attempt: number; state: string; at: string; outcomes?: { state: string; at: string }[] }[] }
 export interface Dataset {
   meta: { title: string; currency: string; generatedAt: string; fictional: boolean }
   users: Person[]; buyers: (Person & { managerId: string })[]; managers: Manager[]; printers: Printer[]; printShops: { id: string; name: string; contact: string; location: string; capabilities: string[]; internalNote: string; status: string }[]
@@ -24,4 +26,30 @@ export interface Dataset {
   messages: { id: string; jobId: string; conversationId: string; senderId: string; senderRole: string; recipientId: string; recipientRole: string; body: string; at: string; read: boolean }[]
   notifications: { id: string; userId: string; jobId: string; type: string; title: string; message: string; at: string; read: boolean }[]
   scenarioPresets: { id: string; name: string; description: string; jobId: string }[]
+  /** Anonymous quote requests waiting for email verification. Never a quote; never visible to managers. */
+  pendingQuoteRequests?: PendingQuoteRequest[]
+  /** Single-use email verification links. Production stores only a hash of the token. */
+  verificationTokens?: VerificationToken[]
+}
+
+export interface PendingQuoteRequest {
+  id: string
+  createdAt: string
+  status: 'awaiting_verification' | 'claimed'
+  email: string
+  name: string
+  phone: string
+  /** Everything the buyer configured. Replayed unchanged into submitQuoteRequest after verification. */
+  input: { productId: string; quantity: number; managerId: string; deliveryLocation: string; notes: string; specifications: Record<string, string> }
+  claimedJobId?: string
+}
+
+export interface VerificationToken {
+  token: string
+  pendingId: string
+  email: string
+  issuedAt: string
+  expiresAt: string
+  usedAt: string | null
+  revokedAt: string | null
 }

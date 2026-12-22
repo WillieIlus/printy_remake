@@ -3,7 +3,9 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
-  devServer: { host: '0.0.0.0', allowedHosts: true, cors: { origin: true } },
+  // cors: the dev server crashed (h3 expects a string, array, regex or function) for any request with an Origin header,
+  // and returned its JSON error page in place of stylesheets, so buttons rendered unstyled. Nuxt's default CORS is kept.
+  devServer: { host: '0.0.0.0', allowedHosts: true },
   modules: ['@pinia/nuxt'],
   components: [
     { path: '~/components/shared', pathPrefix: false },

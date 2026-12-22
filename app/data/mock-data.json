@@ -1305,7 +1305,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-4",
+        "shopId": "shop-3",
         "productionCost": 8064,
         "managerMarkup": 2432,
         "printyFee": 512
@@ -1340,7 +1340,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-5",
+        "shopId": "shop-4",
         "productionCost": 15498,
         "managerMarkup": 4674,
         "printyFee": 984
@@ -1375,7 +1375,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-1",
+        "shopId": "shop-5",
         "productionCost": 5796,
         "managerMarkup": 1748,
         "printyFee": 368
@@ -1410,7 +1410,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-2",
+        "shopId": "shop-1",
         "productionCost": 19845,
         "managerMarkup": 5985,
         "printyFee": 1260
@@ -1445,7 +1445,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-3",
+        "shopId": "shop-1",
         "productionCost": 11718,
         "managerMarkup": 3534,
         "printyFee": 744
@@ -1480,7 +1480,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-4",
+        "shopId": "shop-2",
         "productionCost": 4914,
         "managerMarkup": 1482,
         "printyFee": 312
@@ -1515,7 +1515,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-5",
+        "shopId": "shop-3",
         "productionCost": 10017,
         "managerMarkup": 3021,
         "printyFee": 636
@@ -1550,7 +1550,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-1",
+        "shopId": "shop-4",
         "productionCost": 14112,
         "managerMarkup": 4256,
         "printyFee": 896
@@ -1585,7 +1585,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-2",
+        "shopId": "shop-5",
         "productionCost": 8064,
         "managerMarkup": 2432,
         "printyFee": 512
@@ -1620,7 +1620,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-3",
+        "shopId": "shop-1",
         "productionCost": 15498,
         "managerMarkup": 4674,
         "printyFee": 984
@@ -1690,7 +1690,7 @@
         }
       ],
       "internal": {
-        "shopId": "shop-5",
+        "shopId": "shop-2",
         "productionCost": 19845,
         "managerMarkup": 5985,
         "printyFee": 1260
@@ -2037,11 +2037,11 @@
         "colour": "Full colour, both sides",
         "finishing": "Trimmed"
       },
-      "stage": "Payment",
-      "status": "Ready for payment",
+      "stage": "Production",
+      "status": "Payment confirmed · production setup",
       "detailState": "not_started",
-      "actionOwner": "Buyer",
-      "nextAction": "Pay after artwork approval",
+      "actionOwner": "Manager",
+      "nextAction": "Assign a production partner",
       "expectedDate": "2027-01-01T09:30:00Z",
       "createdAt": "2026-12-07T09:30:00Z",
       "updatedAt": "2026-12-25T09:30:00Z",
@@ -2062,6 +2062,14 @@
           "description": "Pay after artwork approval",
           "actor": "Buyer",
           "at": "2026-12-25T09:30:00Z"
+        },
+        {
+          "id": "job-08-e3",
+          "stage": "Production",
+          "title": "Payment confirmed",
+          "description": "Confirmation simulated; no real money moved.",
+          "actor": "Printy demo callback",
+          "at": "2026-12-22T09:30:00Z"
         }
       ],
       "deliveryAddress": "Ruiru, Kiambu"
@@ -2074,7 +2082,7 @@
       "buyerId": "buyer-1",
       "managerId": "manager-1",
       "printerId": "printer-3",
-      "shopId": "shop-4",
+      "shopId": "shop-3",
       "productId": "product-9",
       "quantity": 500,
       "specifications": {
@@ -2120,7 +2128,7 @@
       "buyerId": "buyer-2",
       "managerId": "manager-2",
       "printerId": "printer-4",
-      "shopId": "shop-5",
+      "shopId": "shop-4",
       "productId": "product-10",
       "quantity": 1000,
       "specifications": {
@@ -2166,7 +2174,7 @@
       "buyerId": "buyer-3",
       "managerId": "manager-3",
       "printerId": "printer-5",
-      "shopId": "shop-1",
+      "shopId": "shop-5",
       "productId": "product-1",
       "quantity": 250,
       "specifications": {
@@ -2212,7 +2220,7 @@
       "buyerId": "buyer-4",
       "managerId": "manager-4",
       "printerId": "printer-6",
-      "shopId": "shop-2",
+      "shopId": "shop-1",
       "productId": "product-2",
       "quantity": 2000,
       "specifications": {
@@ -2258,7 +2266,7 @@
       "buyerId": "buyer-5",
       "managerId": "manager-5",
       "printerId": "printer-1",
-      "shopId": "shop-3",
+      "shopId": "shop-1",
       "productId": "product-3",
       "quantity": 750,
       "specifications": {
@@ -2304,7 +2312,7 @@
       "buyerId": "buyer-6",
       "managerId": "manager-1",
       "printerId": "printer-2",
-      "shopId": "shop-4",
+      "shopId": "shop-2",
       "productId": "product-4",
       "quantity": 100,
       "specifications": {
@@ -2350,7 +2358,7 @@
       "buyerId": "buyer-7",
       "managerId": "manager-2",
       "printerId": "printer-3",
-      "shopId": "shop-5",
+      "shopId": "shop-3",
       "productId": "product-5",
       "quantity": 1500,
       "specifications": {
@@ -2359,8 +2367,8 @@
         "colour": "Full colour, both sides",
         "finishing": "Saddle stitch"
       },
-      "stage": "Quality Check",
-      "status": "Quality check passed",
+      "stage": "Delivery",
+      "status": "Quality approved · arrange delivery",
       "detailState": "passed",
       "actionOwner": "Manager",
       "nextAction": "Arrange dispatch",
@@ -2396,7 +2404,7 @@
       "buyerId": "buyer-8",
       "managerId": "manager-3",
       "printerId": "printer-4",
-      "shopId": "shop-1",
+      "shopId": "shop-4",
       "productId": "product-6",
       "quantity": 300,
       "specifications": {
@@ -2442,7 +2450,7 @@
       "buyerId": "buyer-1",
       "managerId": "manager-4",
       "printerId": "printer-5",
-      "shopId": "shop-2",
+      "shopId": "shop-5",
       "productId": "product-7",
       "quantity": 500,
       "specifications": {
@@ -2488,7 +2496,7 @@
       "buyerId": "buyer-2",
       "managerId": "manager-5",
       "printerId": "printer-6",
-      "shopId": "shop-3",
+      "shopId": "shop-1",
       "productId": "product-8",
       "quantity": 1000,
       "specifications": {
@@ -2644,7 +2652,7 @@
       "buyerId": "buyer-4",
       "managerId": "manager-2",
       "printerId": "printer-2",
-      "shopId": "shop-5",
+      "shopId": "shop-2",
       "productId": "product-10",
       "quantity": 2000,
       "specifications": {
@@ -2931,7 +2939,13 @@
       "state": "confirmed",
       "reference": "DEMO-0008",
       "createdAt": "2026-12-22T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-22T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-09",
@@ -2942,7 +2956,13 @@
       "state": "confirmed",
       "reference": "DEMO-0009",
       "createdAt": "2026-12-23T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-23T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-10",
@@ -2953,7 +2973,13 @@
       "state": "confirmed",
       "reference": "DEMO-0010",
       "createdAt": "2026-12-24T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-24T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-11",
@@ -2964,7 +2990,13 @@
       "state": "confirmed",
       "reference": "DEMO-0011",
       "createdAt": "2026-12-25T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-25T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-12",
@@ -2975,7 +3007,13 @@
       "state": "confirmed",
       "reference": "DEMO-0012",
       "createdAt": "2026-12-26T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-26T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-13",
@@ -2986,7 +3024,13 @@
       "state": "confirmed",
       "reference": "DEMO-0013",
       "createdAt": "2026-12-27T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-27T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-14",
@@ -3014,7 +3058,13 @@
       "state": "confirmed",
       "reference": "DEMO-0015",
       "createdAt": "2026-12-29T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-29T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-16",
@@ -3025,7 +3075,13 @@
       "state": "confirmed",
       "reference": "DEMO-0016",
       "createdAt": "2026-12-30T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-30T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-17",
@@ -3036,7 +3092,13 @@
       "state": "confirmed",
       "reference": "DEMO-0017",
       "createdAt": "2026-12-31T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-31T09:30:00Z"
+        }
+      ]
     },
     {
       "id": "pay-18",
@@ -3064,7 +3126,13 @@
       "state": "confirmed",
       "reference": "DEMO-0020",
       "createdAt": "2027-01-03T09:30:00Z",
-      "attempts": []
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2027-01-03T09:30:00Z"
+        }
+      ]
     }
   ],
   "productionEvents": [
@@ -3871,5 +3939,84 @@
       "description": "An M-Pesa request times out without a verified result; review before retry.",
       "jobId": "job-06"
     }
-  ]
+  ],
+  "calculatorRates": {
+    "status": "demo",
+    "basis": "Indicative demo rates. Per-sheet rates are the single-side and double-side selling rows of the backend default paper templates (printy_api services/pricing/mvp_rate_card.py, DEFAULT_PAPER_DEFINITIONS, paper base plus print base plus 10.00 surcharge at 250gsm and above). Waste policy defaults from printy_api pricing/models.py WastePolicy. Imposition from printy_api services/pricing/imposition.py. These are not shop-confirmed or live Printy rates.",
+    "currency": "KES",
+    "sheet": {
+      "name": "SRA3",
+      "widthMm": 320,
+      "heightMm": 450
+    },
+    "bleedMm": 3,
+    "wastePolicy": {
+      "fixedWasteSheets": 2,
+      "variableWastePercent": 10,
+      "minimumBillableSheets": 3,
+      "maximumSpoilagePercent": 50
+    },
+    "papers": [
+      {
+        "id": "350gsm_matte_art_card",
+        "label": "350gsm art card (matte)",
+        "singleSidePerSheet": 55,
+        "doubleSidePerSheet": 70
+      },
+      {
+        "id": "250gsm_matte_art_card",
+        "label": "250gsm art card (matte)",
+        "singleSidePerSheet": 45,
+        "doubleSidePerSheet": 60
+      },
+      {
+        "id": "art_paper_170gsm",
+        "label": "170gsm matt",
+        "singleSidePerSheet": 28,
+        "doubleSidePerSheet": 43
+      },
+      {
+        "id": "art_paper_130gsm",
+        "label": "130gsm matt",
+        "singleSidePerSheet": 20,
+        "doubleSidePerSheet": 35
+      }
+    ],
+    "products": {
+      "product-1": {
+        "sizes": [
+          {
+            "id": "90x55",
+            "label": "90 × 55 mm",
+            "widthMm": 90,
+            "heightMm": 55
+          }
+        ]
+      },
+      "product-2": {
+        "sizes": [
+          {
+            "id": "a5",
+            "label": "A5",
+            "widthMm": 148,
+            "heightMm": 210
+          },
+          {
+            "id": "a4",
+            "label": "A4",
+            "widthMm": 210,
+            "heightMm": 297
+          }
+        ]
+      }
+    },
+    "managerRateFactors": {
+      "manager-1": 1.0,
+      "manager-2": 0.96,
+      "manager-3": 1.08,
+      "manager-4": 1.02,
+      "manager-5": 1.12
+    },
+    "managerRateNote": "DEMO ONLY. Per-manager factors are invented to exercise the price range and recommendation UI. They are not manager-set rates. Replace with real manager rate cards when they exist."
+  }
 }

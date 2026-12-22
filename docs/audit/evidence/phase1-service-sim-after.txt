@@ -1,0 +1,47 @@
+S1 job-07 payment after retry: pending
+S2 job-12 partner before: printer-6/shop-2 | after: printer-2/shop-2 (no partner choice is taken as input)
+S3 job-09 detailState assigned -> assigned
+S4 job-12 detailState -> reassignment_required
+S6 job-15 after quality_pass: Delivery / passed | QC records: 1
+S6 final job-15: Delivery / passed | Quality approved · arrange delivery
+S6 delivery record: "(none)"
+S7 job-05 artwork after approve attempt: 1:changes_requested
+S9 job-08 payment before: confirmed | stage: Production
+S9 job-08 payment after: confirmed
+S11 fixture job-14 payment: failed | stage: Quality Check | detail: failed
+S13 quote-01 total: 1 | internal: {"shopId":"shop-1","productionCost":1,"managerMarkup":0,"printyFee":0}
+S14 total stored: 12345.67 | internal sum: 10617
+
+=== RESULTS (expect vs actual) ===
+MATCH    S1        expect: ALLOWED (valid +254 7 number, failed attempt may be retried)
+          actual: ALLOWED -> Payment request sent. Waiting for confirmation; do not retry yet.
+MATCH    S2        expect: ALLOWED with a manager-selected partner
+          actual: ALLOWED -> New assignment sent; original decline remains in history.
+MATCH    S3        expect: BLOCKED (assignment must be accepted first)
+          actual: BLOCKED -> Accept the production assignment before recording progress.
+MATCH    S4        expect: BLOCKED (reassignment pending)
+          actual: BLOCKED -> Accept the production assignment before recording progress.
+MATCH    S6-setup  expect: BLOCKED (job-15 already past QC; quality_pass not re-applicable)
+          actual: BLOCKED -> Quality approval is only available during the Quality Check stage.
+MATCH    S6a       expect: BLOCKED (cannot record failed handover before dispatch)
+          actual: BLOCKED -> A dispatched delivery must be active before recording a failed handover.
+MATCH    S6b       expect: BLOCKED (a failed delivery needs a dispatch)
+          actual: BLOCKED -> A dispatched delivery must be active before recording a failed handover.
+MATCH    S6c       expect: BLOCKED (no failed delivery to reschedule)
+          actual: BLOCKED -> No failed delivery is awaiting rescheduling.
+MATCH    S6d       expect: BLOCKED (receipt cannot be confirmed before dispatch)
+          actual: BLOCKED -> Receipt can only be confirmed after dispatch.
+MATCH    S7        expect: BLOCKED (no new version submitted since correction request)
+          actual: BLOCKED -> Corrections are still outstanding. Approval is available only after the buyer uploads a corrected version.
+MATCH    S9        expect: BLOCKED (payment already confirmed)
+          actual: BLOCKED -> This payment is already confirmed. No new payment request is needed.
+MATCH    S10       expect: BLOCKED (quality approval is manager-owned)
+          actual: BLOCKED -> Quality approval is only available during the Quality Check stage.
+MATCH    S11       expect: BLOCKED (payment not confirmed)
+          actual: BLOCKED -> Production progress cannot be updated now.
+MATCH    S13       expect: ALLOWED (no price floor exists)
+          actual: ALLOWED -> Revised quotation sent to the buyer.
+MATCH    S14       expect: ALLOWED
+          actual: ALLOWED -> Revised quotation sent to the buyer.
+MATCH    S15       expect: BLOCKED (quote locked after artwork stage)
+          actual: BLOCKED -> This quote is not available to revise.

@@ -1,15 +1,12 @@
-import type { Role } from '~/types/domain'
+import { routeDecision } from '~/services/mock/session'
 
+// The active role comes from the signed-in demo session, never from the URL. A role route without a session goes to
+// sign-in; a route that does not match the session goes to the session's own workspace. Nothing in the URL can change
+// the session. The decision is made by services/mock/session.ts.
+// Client-only: the server has no browser session, so it must not make role decisions.
 export default defineNuxtRouteMiddleware((to) => {
-  const segment = to.path.split('/')[1]
-  if (!segment || !['buyer','manager','printer','admin'].includes(segment)) return
+  if (import.meta.server) return
   const store = usePrototypeStore()
-  const role = segment as Role
-  const requestedUserId = typeof to.query.demoUserId === 'string' ? to.query.demoUserId : ''
-  const requestedUser = requestedUserId ? store.data.users.find(user => user.id === requestedUserId && user.role === role) : undefined
-  if (requestedUser) {
-    if (store.role !== role || store.currentUserId !== requestedUser.id) store.setRole(role, requestedUser.id)
-    return
-  }
-  if (store.role !== role) store.setRole(role)
+  const target = routeDecision(store.actor, to.path.split('/')[1] || '')
+  if (target) return navigateTo(target)
 })

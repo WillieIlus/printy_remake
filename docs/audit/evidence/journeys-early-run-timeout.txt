@@ -1,0 +1,72 @@
+
+===== A: Successful customer journey =====
+PASS A.request.created — job-new-1797712555709
+FAIL stage.A-request — stage index buyer/manager/admin={"buyer":null,"manager":null,"admin":null} expected=1
+PASS quote.sent.job-new-1797712555709 — toast="Revised quotation sent to the buyer." err=""
+PASS quote.accepted.job-new-1797712555709 — toast="Quotation accepted. Next, submit artwork for review."
+PASS act.manager.Approve artwork — toast="Artwork approved. The payment stage is now available." error=""
+PASS act.buyer.Pay by simulated M-Pesa — toast="Payment request sent. Waiting for confirmation; do not retry yet." error=""
+PASS act.admin.Simulate verified payment callback — toast="Payment marked confirmed in the local demo. No transaction occurred." error=""
+FAIL stage.A-payment-confirmed — stage index buyer/manager/admin={"buyer":null,"manager":null,"admin":null} expected=4
+PASS assign.save.job-new-1797712555709 — shop=shop-1 toast="Paper & Press Studio selected for internal coordination." err=""
+PASS assign.send.job-new-1797712555709 — toast="Assignment sent to a demonstration printer." err=""
+PASS act.printer.Accept production assignment — toast="Assignment accepted." error=""
+PASS act.printer.Record production progress — toast="Production update recorded." error=""
+PASS act.printer.Record finishing progress — toast="Production update recorded." error=""
+PASS act.printer.Complete production and submit for quality check — toast="Production update recorded." error=""
+FAIL stage.A-quality-check — stage index buyer/manager/admin={"buyer":null,"manager":null,"admin":null} expected=5
+PASS act.manager.Approve quality check — toast="Quality approved. Delivery is now available." error=""
+FAIL stage.A-quality-passed — stage index buyer/manager/admin={"buyer":null,"manager":null,"admin":null} expected=6
+PASS act.manager.Record dispatch — toast="Dispatch recorded; job is not complete until receipt is confirmed." error=""
+PASS act.buyer.Confirm I received this order — toast="Receipt confirmed. This order is complete." error=""
+PASS A.buyer.completed — buyer completed
+PASS A.manager.completed — manager completed
+
+===== B: Failed payment =====
+PASS B.request.created — job-new-1797713118701
+PASS quote.sent.job-new-1797713118701 — toast="Revised quotation sent to the buyer." err=""
+PASS quote.accepted.job-new-1797713118701 — toast="Quotation accepted. Next, submit artwork for review."
+PASS act.manager.Approve artwork — toast="Artwork approved. The payment stage is now available." error=""
+PASS act.buyer.Pay by simulated M-Pesa — toast="Payment request sent. Waiting for confirmation; do not retry yet." error=""
+PASS act.admin.Resolve as failed — toast="Simulated payment failure recorded. Production remains blocked." error=""
+PASS B.buyer.failureCopy — buyer failure copy
+PASS B.buyer.retryAvailable — Retry button
+PASS B.production.assignBlocked — no assignment control while payment failed
+FAIL stage.B-failed — stage index buyer/manager/admin={"buyer":null,"manager":null,"admin":null} expected=3
+PASS act.buyer.Retry simulated M-Pesa — toast="Payment request sent. Waiting for confirmation; do not retry yet." error=""
+PASS act.admin.Simulate verified payment callback — toast="Payment marked confirmed in the local demo. No transaction occurred." error=""
+FAIL stage.B-retry-confirmed — stage index buyer/manager/admin={"buyer":null,"manager":null,"admin":null} expected=4
+
+===== C: Artwork correction =====
+PASS C.request.created — job-new-1797713450953
+PASS quote.sent.job-new-1797713450953 — toast="Revised quotation sent to the buyer." err=""
+PASS quote.accepted.job-new-1797713450953 — toast="Quotation accepted. Next, submit artwork for review."
+PASS act.manager.Request corrections — toast="Correction notes sent to the buyer." error=""
+PASS C.buyer.correctionState — buyer sees Changes requested
+FAIL C.manager.noApproveWhileChangesRequested — approve visible=true (expected hidden until resubmission)
+FAIL C.history.bothVersions — version history shows v1 and v2
+PASS act.manager.Approve artwork — toast="Artwork approved. The payment stage is now available." error=""
+FAIL stage.C-approved-still-payment-stage-3 — stage index buyer/manager/admin={"buyer":null,"manager":null,"admin":null} expected=3
+
+===== D: Printer decline and reassignment =====
+PASS D.request.created — job-new-1797713685011
+PASS quote.sent.job-new-1797713685011 — toast="Revised quotation sent to the buyer." err=""
+PASS quote.accepted.job-new-1797713685011 — toast="Quotation accepted. Next, submit artwork for review."
+PASS act.manager.Approve artwork — toast="Artwork approved. The payment stage is now available." error=""
+PASS act.buyer.Pay by simulated M-Pesa — toast="Payment request sent. Waiting for confirmation; do not retry yet." error=""
+PASS act.admin.Simulate verified payment callback — toast="Payment marked confirmed in the local demo. No transaction occurred." error=""
+PASS assign.save.job-new-1797713685011 — shop=shop-1 toast="Paper & Press Studio selected for internal coordination." err=""
+PASS assign.send.job-new-1797713685011 — toast="Assignment sent to a demonstration printer." err=""
+PASS D.printer.declines — toast="Manager notified. The job remains in Production." err=""
+PASS D.buyer.noShopOrPrinterIdentity — buyer view after decline has no shop/printer names
+PASS D.manager.reassign — toast="New assignment sent; original decline remains in history." err=""
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.goto: Target page, context or browser has been closed
+    at go (/tmp/audit-tools/lib.mjs:36:14)
+    at open (/tmp/audit-tools/journeys.mjs:16:50)
+    at /tmp/audit-tools/journeys.mjs:198:11
+
+Node.js v22.22.3

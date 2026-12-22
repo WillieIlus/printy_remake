@@ -1,0 +1,10 @@
+NOTE probe.signup — url=http://127.0.0.1:3001/auth/sign-up | alert=Enter your name, a valid email, a Kenyan +254 7 phone number, and choose a manager. | body has 'Enter your name, a valid email': true
+NOTE probe.draftPrice — buyer-2 quotes list contains 'KES 24,600': true | 'draft' label: true
+NOTE probe.draftPriceDetail — quote-02 buyer page shows 24,600: true | status shown: draft
+NOTE probe.nextAction — buyer-4 job-12 contains 'Select another production partner': true | contains 'Your manager is arranging': true
+NOTE probe.approveWhileChangesRequested — manager-2 job-05 approve button visible: true | request corrections visible: true
+NOTE probe.printerPrivacy — printer job-13 shows buyer uploader 'Faith Muthoni': true | delivery 'Westlands'/'Kilimani'/'Ruiru' etc: true | buyer name shown: false
+NOTE probe.dataLayer — buyer-role localStorage contains productionCost: false | contains printer names: false | contains shop names: false | size=0
+NOTE probe.calculator — public products page has price/estimate calculator text: false | links: Request a quotation  | Request a quotation  | Request a quotation  | Request a quotation  | Request a quotation  | Request a quotation  | Request a quotation  | Request a quotation  | Request a quotation  | Request a quotation  
+
+console issues (sample): []
