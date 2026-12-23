@@ -7,7 +7,8 @@ const auth = useAuth()
     <header class="mx-auto flex max-w-[1240px] items-center justify-between gap-3 px-5 py-5 sm:px-8">
       <NuxtLink to="/" class="flex items-center gap-2.5"><img src="/brand/printy-logo.svg" alt="Printy" class="h-8 w-auto"></NuxtLink>
       <nav class="ml-auto flex items-center text-xs font-semibold text-ink sm:text-sm" aria-label="Public">
-        <NuxtLink to="/track" class="whitespace-nowrap px-1 py-2 hover:text-action sm:px-3"><span class="sm:hidden">Track</span><span class="hidden sm:inline">Track an order</span></NuxtLink>
+        <NuxtLink to="/track" class="px-2 py-3 hover:text-action sm:px-3">Track</NuxtLink>
+        <NuxtLink to="/quote" class="px-2 py-3 hover:text-action sm:px-3">Order</NuxtLink>
       </nav>
       <ClientOnly>
         <NuxtLink v-if="auth.user.value" :to="auth.home.value" class="btn btn-primary">My workspace <ArrowRight :size="14" /></NuxtLink>
