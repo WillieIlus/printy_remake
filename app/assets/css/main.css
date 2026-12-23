@@ -20,7 +20,7 @@ html { background: #f6f4ee; scroll-behavior: smooth; }
 body { margin: 0; min-width: 320px; color: #252b2e; font-family: var(--font-ui); font-size: 14px; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; }
 button, a, select { -webkit-tap-highlight-color: transparent; }
-a { color: inherit; text-decoration: none; }
+@layer base { a { color: inherit; text-decoration: none; } }
 :focus-visible { outline: 3px solid rgba(229,71,37,.42); outline-offset: 2px; }
 ::selection { background: #f4d9ce; }
 .app-surface { position:relative; isolation:isolate; background:var(--card-stock); border:1px solid var(--hairline); border-radius:16px; box-shadow:var(--shadow-paper); }

@@ -1,1 +1,1 @@
-<template><AppShell><EarningsPage /></AppShell></template>
+<template><AppShell><EarningsPage role="manager" /></AppShell></template>

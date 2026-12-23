@@ -1,5 +1,19 @@
 <script setup lang="ts">
-import { ArrowRight, Boxes, Check } from 'lucide-vue-next'
-const store=usePrototypeStore()
+import { ArrowRight } from 'lucide-vue-next'
+const { data, error } = await useAsyncData('products', () => $fetch<any>('/api/public/products/'))
 </script>
-<template><PublicShell><div class="max-w-2xl"><p class="kicker">Printing services</p><h1 class="mt-3 text-4xl font-semibold tracking-[-.06em] text-ink">Print for the work ahead.</h1><p class="mt-4 text-base leading-7 text-muted">Explore common print categories. Your manager confirms material, finish, price and timing for the specific request.</p></div><div class="mt-9 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><article v-for="(product,index) in store.data.products" :key="product.id" class="app-surface p-5 transition hover:-translate-y-0.5 hover:shadow-lg"><div class="flex items-center justify-between"><span class="flex h-10 w-10 items-center justify-center rounded-xl" :class="index%3===0?'bg-[#f8eee7] text-action':index%3===1?'bg-[#edf2f3] text-ink':'bg-[#e8f2ed] text-success'"><Boxes :size="18"/></span><span class="text-[10px] font-bold uppercase tracking-wider text-muted">{{ product.category }}</span></div><h2 class="mt-4 text-lg font-bold text-ink">{{ product.name }}</h2><p class="mt-2 min-h-[42px] text-xs leading-5 text-muted">{{ product.description }}</p><div class="mt-4 flex flex-wrap gap-1.5"> <span v-for="spec in product.specifications" :key="spec" class="rounded-full bg-canvas px-2 py-1 text-[10px] text-muted">{{ spec }}</span></div><NuxtLink :to="`/quote?product=${product.id}`" class="mt-5 inline-flex items-center gap-2 text-xs font-bold text-action">Request a quotation <ArrowRight :size="14"/></NuxtLink></article></div><div class="mt-9 rounded-xl bg-ink p-6 text-white sm:flex sm:items-center sm:justify-between"><div><p class="text-lg font-semibold">Not sure what fits your brief?</p><p class="mt-1 text-xs leading-5 text-white/60">Start with what you know; your manager can help clarify the specification.</p></div><NuxtLink to="/quote" class="btn btn-primary mt-4 sm:mt-0">Start a request <ArrowRight :size="15"/></NuxtLink></div></PublicShell></template>
+<template>
+  <PublicShell>
+    <PageHeader kicker="Printing services" title="Print for the work ahead" subtitle="Products currently offered by print shops on Printy. Your manager confirms material, finish, price and timing."><NuxtLink to="/quote" class="btn btn-primary">Get a price <ArrowRight :size="15" /></NuxtLink></PageHeader>
+    <p v-if="error" class="text-sm text-danger" role="alert">{{ errorMessage(error) }}</p>
+    <p v-else-if="!data?.products?.length" class="app-surface p-7 text-center text-sm text-muted">No products are listed yet. You can still request a quote with the calculator.</p>
+    <div v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <article v-for="p in data.products" :key="p.id" class="app-surface p-5">
+        <p class="mini-label">{{ p.category }}</p>
+        <h2 class="mt-2 text-lg font-bold text-ink">{{ p.name }}</h2>
+        <p class="mt-2 text-xs leading-5 text-muted">{{ p.description }}</p>
+        <p class="mt-3 text-xs text-muted">From {{ p.min_quantity }} units<span v-if="p.turnaround_text"> · {{ p.turnaround_text }}</span></p>
+      </article>
+    </div>
+  </PublicShell>
+</template>

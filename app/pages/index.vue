@@ -1,37 +1,42 @@
 <script setup lang="ts">
-import { ArrowRight, ArrowUpRight, Check, FileText, Layers3, PackageCheck, Shield, Sparkles } from 'lucide-vue-next'
-const stages = ['Quote','Artwork','Payment','Production','Quality Check','Delivery']
+import { ArrowRight, FileText, Layers3, PackageCheck } from 'lucide-vue-next'
+const steps = [
+  ['Request', 'Share your requirements and see an instant estimate.'],
+  ['Quote', 'Your print manager confirms the price and timing.'],
+  ['Artwork', 'Upload your file and get clear review notes.'],
+  ['Pay', 'Pay the accepted amount with M-Pesa.'],
+  ['Production', 'Your manager coordinates printing and quality checks.'],
+  ['Delivery', 'Track the order and confirm handover with your code.'],
+]
+const points = [
+  [FileText, 'A quote you can understand', 'Review the job specification, final price and what to do next.'],
+  [Layers3, 'A manager in your corner', 'One person coordinates the work between your request and production.'],
+  [PackageCheck, 'Progress with context', 'Know what stage your job is in and who is taking the next step.'],
+] as const
 </script>
 <template>
- <div class="min-h-screen bg-canvas">
-  <header class="mx-auto flex max-w-[1240px] items-center justify-between px-5 py-5 sm:px-8">
-   <NuxtLink to="/" class="flex items-center gap-2.5"><img src="/brand/printy-logo.svg" alt="Printy" class="h-8 w-auto" /></NuxtLink>
-   <nav class="hidden items-center gap-8 text-sm font-medium text-[#526067] md:flex"><a href="#how-it-works" class="hover:text-ink">How it works</a><a href="#for-business" class="hover:text-ink">For businesses</a><a href="#operations" class="hover:text-ink">For print teams</a></nav>
-   <div class="flex items-center gap-2"><NuxtLink to="/auth/sign-in" class="btn btn-quiet hidden text-sm sm:inline-flex">Sign in</NuxtLink><NuxtLink to="/auth/demo" class="btn btn-primary px-3 text-xs sm:px-4 sm:text-sm">Explore the demo <ArrowRight :size="15" /></NuxtLink></div>
-  </header>
-  <main>
-   <section class="mx-auto grid max-w-[1240px] items-center gap-10 px-5 pb-16 pt-10 sm:px-8 sm:pb-24 sm:pt-16 lg:grid-cols-[1fr_.88fr] lg:gap-14">
-    <div><p class="kicker flex items-center gap-2"><span class="h-px w-6 bg-action"></span> Managed printing in Kenya</p><h1 class="mt-5 max-w-[680px] text-[clamp(3.05rem,7.5vw,6.4rem)] font-semibold leading-[.97] tracking-[-.075em] text-ink">Your printing,<br><span class="text-action">managed.</span></h1><p class="mt-6 max-w-[540px] text-base leading-7 text-muted sm:text-lg sm:leading-8">Get a clear quotation, work with a dedicated print manager and follow your order from requirements to handover.</p><div class="mt-8 flex flex-wrap gap-3"><NuxtLink to="/quote" class="btn btn-primary px-5">Start a print request <ArrowRight :size="16" /></NuxtLink><a href="#how-it-works" class="btn btn-secondary px-5">See how it works</a></div><div class="mt-7 flex items-start gap-2.5 text-xs leading-5 text-muted"><Shield :size="15" class="mt-0.5 shrink-0 text-success" /><span>One manager coordinates your work. You see the customer-facing price and progress—not internal shop pricing.</span></div></div>
-    <div class="relative">
-     <div class="absolute -right-6 -top-7 h-24 w-24 rounded-full border border-[#e8d6ca]"></div>
-     <div class="relative overflow-hidden rounded-2xl border border-[#ded9d0] bg-[#ebe7de] p-4 sm:p-6">
-      <div class="flex items-center justify-between"><div class="flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-success"></span><span class="text-xs font-semibold text-ink">A clear path to delivery</span></div><span class="rounded-full bg-white/75 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted">Example order</span></div>
-      <div class="mt-4 rounded-xl border border-[#e7e1d7] bg-surface p-5 sm:p-6">
-       <div class="flex items-start justify-between gap-4"><div><p class="text-[10px] font-bold uppercase tracking-[.12em] text-muted">PT-2601 · managed print order</p><h2 class="mt-2 text-xl font-bold tracking-tight text-ink">A5 event brochures</h2><p class="mt-1 text-xs text-muted">750 copies · full colour · folded</p></div><span class="status status-blue">Production</span></div>
-       <div class="mt-6 rounded-lg bg-canvas p-4"><div class="flex justify-between text-xs"><span class="font-semibold text-ink">Current update</span><span class="text-muted">Today, 9:30 am</span></div><p class="mt-2 text-sm font-medium text-copy">Finishing is underway</p><p class="mt-1 text-xs leading-5 text-muted">Your manager is monitoring the job and will share the next update.</p></div>
-       <div class="mt-5"><div class="flex items-center justify-between"><span class="mini-label">Order progress</span><span class="text-[10px] text-muted">4 of 6 stages</span></div><div class="mt-3 grid grid-cols-6 gap-1.5"><span v-for="(stage,index) in stages" :key="stage" :title="stage" :class="['h-1.5 rounded-full',index<3?'bg-success':index===3?'bg-action':'bg-[#e8e3da]']" /></div><div class="mt-2 flex justify-between text-[9px] text-muted"><span>Quote</span><span>Delivery</span></div></div>
-       <div class="mt-5 flex items-center gap-2 border-t border-[#eee9e2] pt-4"><span class="flex h-8 w-8 items-center justify-center rounded-full bg-[#e9e4da] text-[10px] font-bold text-ink">MN</span><div><p class="text-xs font-semibold text-ink">Mercy · your print manager</p><p class="text-[10px] text-muted">Your point of contact throughout</p></div><span class="ml-auto rounded-md bg-[#f5f2ec] p-2 text-muted"><FileText :size="15" /></span></div>
+  <PublicShell>
+    <section class="py-10 sm:py-20">
+      <p class="kicker">Managed printing in Kenya</p>
+      <h1 class="mt-5 text-[clamp(3rem,7.5vw,6rem)] font-semibold leading-[.97] tracking-[-.07em] text-ink">Your printing,<br><span class="text-action">managed.</span></h1>
+      <p class="mt-6 max-w-[560px] text-base leading-7 text-muted sm:text-lg">Get a clear quotation, work with a dedicated print manager and follow your order from requirements to handover.</p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <NuxtLink to="/quote" class="btn btn-primary btn-cta">Get an instant price <ArrowRight :size="16" /></NuxtLink>
+        <NuxtLink to="/track" class="btn btn-secondary btn-cta">Track an order</NuxtLink>
       </div>
-      <p class="mt-3 text-center text-[10px] text-muted">Fictional example · prototype demonstration only</p>
-     </div>
-    </div>
-   </section>
-   <section class="border-y border-line bg-[#fffdfa]"><div class="mx-auto grid max-w-[1240px] gap-7 px-5 py-7 sm:grid-cols-3 sm:px-8"><div class="flex gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f7e9e2] text-action"><FileText :size="17" /></span><div><p class="font-semibold text-ink">A quote you can understand</p><p class="mt-1 text-xs leading-5 text-muted">Review the job specification, final price and what to do next.</p></div></div><div class="flex gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#eaf1f3] text-ink"><Layers3 :size="17" /></span><div><p class="font-semibold text-ink">A manager in your corner</p><p class="mt-1 text-xs leading-5 text-muted">One person coordinates the work between your request and production.</p></div></div><div class="flex gap-3"><span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e8f2ed] text-success"><PackageCheck :size="17" /></span><div><p class="font-semibold text-ink">Progress with context</p><p class="mt-1 text-xs leading-5 text-muted">Know what stage your job is in and who is taking the next step.</p></div></div></div></section>
-   <section id="calculator" class="mx-auto max-w-[1240px] px-5 pb-4 sm:px-8" data-testid="homepage-calculator"><div class="app-surface grid gap-5 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"><div><p class="kicker">Instant estimate · no account needed</p><h2 class="mt-2 text-2xl font-semibold tracking-tight text-ink">See an indicative price before you register.</h2><p class="mt-2 max-w-[60ch] text-sm leading-6 text-muted">Choose a product, size, paper and quantity, then see the estimate and pick a print manager. An estimate is not a quote. You verify your email only when you send the request.</p><ol class="mt-4 grid gap-1.5 text-sm text-ink sm:grid-cols-3"><li>1. Configure your job</li><li>2. See the estimate</li><li>3. Verify email to send</li></ol></div><NuxtLink to="/quote" class="btn btn-primary btn-cta md:w-auto md:px-6">Open the calculator <ArrowRight :size="15" /></NuxtLink></div></section>
-<section id="how-it-works" class="mx-auto max-w-[1240px] px-5 py-16 sm:px-8 sm:py-24"><div class="max-w-[620px]"><p class="kicker">One connected process</p><h2 class="mt-3 text-3xl font-semibold tracking-[-.05em] text-ink sm:text-4xl">From first brief to final handover.</h2><p class="mt-3 leading-6 text-muted">A single job record keeps the buyer, manager and production team aligned—with the right detail for each role.</p></div><div class="mt-9 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"> <div v-for="(stage,index) in stages" :key="stage" class="flex items-start gap-4 rounded-xl border border-line bg-surface p-4"><span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-xs font-bold text-white">0{{ index+1 }}</span><div><h3 class="font-semibold text-ink">{{ stage }}</h3><p class="mt-1 text-xs leading-5 text-muted">{{ ['Share your requirements and review the quotation.','Submit a file version and receive clear review notes.','Pay the approved amount; confirmation is shown separately.','The manager coordinates production with a print partner.','Completed work is checked before dispatch.','Dispatch, handover and receipt are tracked separately.'][index] }}</p></div></div></div></section>
-   <section id="for-business" class="bg-ink text-white"><div class="mx-auto grid max-w-[1240px] items-center gap-8 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1fr_auto]"><div><p class="text-xs font-bold uppercase tracking-[.14em] text-[#efa288]">Built around how print gets done</p><h2 class="mt-3 max-w-[660px] text-3xl font-semibold tracking-[-.05em] sm:text-4xl">Good printing takes coordination. Printy makes the work visible.</h2><p class="mt-4 max-w-[610px] text-sm leading-6 text-white/65">For teams ordering print, managers keeping work moving, and printers fulfilling production briefs. This independent prototype uses fictional records and simulated actions.</p></div><NuxtLink to="/auth/demo" class="btn shrink-0 border border-white/25 bg-white/10 text-white hover:bg-white/15 [box-shadow:var(--shadow-raised)]">Explore the prototype <ArrowUpRight :size="16" /></NuxtLink></div></section>
-   <section id="operations" class="mx-auto flex max-w-[1240px] flex-col justify-between gap-5 px-5 py-14 sm:flex-row sm:items-center sm:px-8"><div><p class="kicker">Print teams and managers</p><h2 class="mt-2 text-2xl font-semibold tracking-tight text-ink">Fewer hand-offs lost in chat.</h2><p class="mt-2 max-w-xl text-sm leading-6 text-muted">Coordinate specifications, assignment response, production updates and operational exceptions in one job context.</p></div><NuxtLink to="/auth/demo" class="btn btn-secondary">Open a team demo <ArrowRight :size="15" /></NuxtLink></section>
-  </main>
-  <footer class="border-t border-line bg-[#fffdfa]"><div class="mx-auto flex max-w-[1240px] flex-col gap-3 px-5 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between sm:px-8"><p><span class="font-extrabold tracking-[.1em] text-ink">PRINTY</span> · Your printing, managed.</p><p>Independent product prototype · Fictional demonstration data · No live services</p></div></footer>
- </div>
+    </section>
+    <section class="grid gap-3 sm:grid-cols-3">
+      <div v-for="[icon, title, text] in points" :key="title" class="app-surface p-5"><component :is="icon" :size="18" class="text-action" /><p class="mt-3 font-semibold text-ink">{{ title }}</p><p class="mt-1 text-xs leading-5 text-muted">{{ text }}</p></div>
+    </section>
+    <section class="py-14">
+      <h2 class="text-3xl font-semibold tracking-[-.04em] text-ink">From first brief to final handover.</h2>
+      <ol class="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <li v-for="([title, text], index) in steps" :key="title" class="flex gap-4 rounded-xl border border-line bg-surface p-4"><span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-xs font-bold text-white">{{ index + 1 }}</span><div><h3 class="font-semibold text-ink">{{ title }}</h3><p class="mt-1 text-xs leading-5 text-muted">{{ text }}</p></div></li>
+      </ol>
+    </section>
+    <section class="rounded-2xl bg-ink p-7 text-white sm:flex sm:items-center sm:justify-between sm:gap-5">
+      <div><h2 class="text-xl font-semibold">Do you print, or manage print jobs?</h2><p class="mt-2 text-sm text-white/65">Create a manager or printer account.</p></div>
+      <NuxtLink to="/auth/sign-up" class="btn btn-secondary mt-4 sm:mt-0">Join Printy <ArrowRight :size="15" /></NuxtLink>
+    </section>
+  </PublicShell>
 </template>

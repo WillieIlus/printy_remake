@@ -1,1 +1,1 @@
-<template><AppShell><ActivityPage role="buyer" kind="notifications" /></AppShell></template>
+<template><AppShell><NotificationsPage /></AppShell></template>

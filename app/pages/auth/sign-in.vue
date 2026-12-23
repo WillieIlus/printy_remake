@@ -1,6 +1,53 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight } from 'lucide-vue-next'
-const email = ref(''); const password = ref(''); const error = ref('')
-function signIn() { if (!email.value.includes('@') || !password.value) { error.value='Enter an email and password to continue.'; return }; navigateTo('/auth/demo') }
+const route = useRoute()
+const cookies = useCookieAccess()
+const auth = useAuth()
+const email = ref(String(route.query.email || ''))
+const password = ref('')
+const error = ref('')
+const notice = ref('')
+const busy = ref(false)
+async function signIn() {
+  busy.value = true
+  error.value = ''
+  try {
+    await auth.login(email.value.trim(), password.value)
+    // The password was accepted, so a missing session means the browser dropped the sign-in cookie
+    // (usual when the site is embedded in another page).
+    if (!auth.user.value) {
+      await cookies.check()
+      // The probe can pass while sign-in cookies are still dropped; a new tab is then the way in.
+      if (cookies.state.value === 'ok') cookies.state.value = 'newtab'
+      error.value = 'Your password was accepted, but your browser did not keep you signed in. Use the button at the bottom of the screen.'
+      return
+    }
+    const next = String(route.query.next || '')
+    // Only same-origin paths are followed.
+    await navigateTo(next.startsWith('/') && !next.startsWith('//') ? next : auth.home.value)
+  } catch (e) {
+    error.value = errorMessage(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function resend() {
+  try { await api('auth/email/resend/', { method: 'POST', body: { email: email.value } }); notice.value = 'If that account needs verification, a new link is on its way.' }
+  catch (e) { error.value = errorMessage(e) }
+}
 </script>
-<template><div class="flex min-h-screen items-center justify-center bg-canvas px-4 py-10"><div class="w-full max-w-[470px] rounded-2xl border border-line bg-surface p-7 shadow-[0_18px_50px_rgba(23,43,54,.06)] sm:p-9"><NuxtLink to="/" class="flex items-center gap-2"><img src="/brand/printy-mark.svg" alt="" aria-hidden="true" class="h-8 w-auto shrink-0" /><span class="font-extrabold tracking-[.1em] text-ink">PRINTY</span></NuxtLink><NuxtLink to="/" class="mt-7 inline-flex items-center gap-2 text-xs font-semibold text-muted"><ArrowLeft :size="14" /> Home</NuxtLink><h1 class="mt-6 text-2xl font-semibold tracking-tight text-ink">Welcome back</h1><p class="mt-2 text-sm text-muted">Sign-in is simulated locally for this prototype. You can use the calculator without an account. Sign in to see requests you have already sent.</p><form class="mt-6 space-y-4" @submit.prevent="signIn"><div><label class="label" for="email">Email address</label><input id="email" v-model="email" type="email" class="field" autocomplete="username" required placeholder="you@company.co.ke"></div><div><div class="flex justify-between"><label class="label" for="password">Password</label><NuxtLink to="/auth/forgot-password" class="text-xs text-action underline">Forgot password?</NuxtLink></div><input id="password" v-model="password" type="password" class="field" autocomplete="current-password" required placeholder="Enter a demo password"></div><p v-if="error" role="alert" class="text-sm text-danger">{{ error }}</p><button class="btn btn-primary w-full">Continue <ArrowRight :size="15" /></button></form><div class="my-5 flex items-center gap-3 text-[10px] text-muted"><span class="h-px flex-1 bg-line" /> OR <span class="h-px flex-1 bg-line" /></div><NuxtLink to="/auth/demo" class="btn btn-secondary w-full">Choose a demo role and account</NuxtLink><p class="mt-3 text-center text-[11px] text-muted"><NuxtLink to="/auth/administrator" class="underline">Restricted administrator demo access</NuxtLink></p><p class="mt-5 text-center text-xs text-muted">New to Printy? <NuxtLink to="/auth/sign-up" class="font-semibold text-action underline">Create a demo profile</NuxtLink></p></div></div></template>
+<template>
+  <AuthCard title="Welcome back" intro="Sign in to your Printy account.">
+    <form class="space-y-4" @submit.prevent="signIn">
+      <div><label class="label" for="email">Email address</label><input id="email" v-model="email" type="email" class="field" autocomplete="username" required></div>
+      <div>
+        <div class="flex justify-between"><label class="label" for="password">Password</label><NuxtLink to="/auth/forgot-password" class="text-xs text-action underline">Forgot password?</NuxtLink></div>
+        <input id="password" v-model="password" type="password" class="field" autocomplete="current-password" required>
+      </div>
+      <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
+      <p v-if="notice" class="text-sm text-success" role="status">{{ notice }}</p>
+      <button class="btn btn-primary w-full" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
+      <button v-if="/verif|activat/i.test(error)" type="button" class="btn btn-secondary w-full" @click="resend">Resend verification email</button>
+    </form>
+    <p class="mt-5 text-center text-xs text-muted">New to Printy? <NuxtLink :to="{ path: '/auth/sign-up', query: route.query }" class="font-semibold text-action underline">Create an account</NuxtLink></p>
+  </AuthCard>
+</template>

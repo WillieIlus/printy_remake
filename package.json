@@ -1,21 +1,12 @@
 {
-  "name": "printy-product-prototype",
+  "name": "printy-web",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "nuxt dev --host 0.0.0.0",
     "build": "nuxt build",
     "preview": "nuxt preview --host 0.0.0.0",
-    "typecheck": "nuxt typecheck",
-    "test:lifecycle": "node --experimental-strip-types --test tests/lifecycle.test.ts",
-    "test:access": "node --experimental-strip-types --test tests/access.test.ts",
-    "test:session": "node --experimental-strip-types --test tests/session.test.ts tests/revise-guard.test.ts tests/printer-assignment.test.ts",
-    "test:calculator": "node --experimental-strip-types --test tests/calculator.test.ts",
-    "test:manager-estimate": "node --experimental-strip-types --test tests/manager-estimate.test.ts",
-    "test:store": "node --import ./tests/harness/store-register.mjs --experimental-strip-types --test tests/store-session.test.ts",
-    "test:claims": "node --experimental-strip-types --test tests/claims.test.ts",
-    "test:store-claims": "node --import ./tests/harness/store-register.mjs --experimental-strip-types --test tests/store-claims.test.ts",
-    "test:artwork": "node --experimental-strip-types --test tests/artwork-upload.test.ts"
+    "typecheck": "nuxt typecheck"
   },
   "dependencies": {
     "@pinia/nuxt": "^0.11.2",

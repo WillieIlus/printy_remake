@@ -1,1 +1,1 @@
-<template><AppShell><DirectoryPage role="admin" kind="printers" /></AppShell></template>
+<template><AppShell><AdminVerifications kind="printers" /></AppShell></template>

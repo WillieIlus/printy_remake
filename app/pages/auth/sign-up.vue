@@ -1,7 +1,31 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, Info } from 'lucide-vue-next'
-const store=usePrototypeStore(); const auth=useAuthStore(); const name=ref(''); const email=ref(''); const phone=ref('+254 7'); const managerId=ref('manager-1')
-const {errors,validate,clear}=useFieldValidation<{name:string;email:string;phone:string}>({name:value=>value.trim().length<2?'Enter at least two characters.':value.length>80?'Name must be 80 characters or fewer.':'',email:value=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)?'':'Enter a valid email address.',phone:value=>/^\+?254(?:7|1)\d{8}$/.test(value.replace(/[\s()-]/g,''))?'':'Use a Kenyan mobile number, e.g. +254 7XX XXX XXX.'})
-function create() { store.error='';if(!validate({name:name.value,email:email.value,phone:phone.value}))return;if (auth.registerBuyer({name:name.value.trim(),email:email.value,phone:phone.value.trim(),managerId:managerId.value})) navigateTo('/buyer') }
+const route = useRoute()
+const form = reactive({ name: '', email: '', phone: '', password: '' })
+const kind = ref<'client' | 'partner' | 'production'>('client')
+const done = ref<any>(null)
+const { busy, run } = useAction()
+async function create() {
+  done.value = await run(() => api(`auth/register/${kind.value}/`, { method: 'POST', body: { ...form } }))
+}
 </script>
-<template><div class="flex min-h-screen items-center justify-center bg-canvas px-4 py-10"><div class="w-full max-w-[560px] rounded-2xl border border-line bg-surface p-7 shadow-[0_18px_50px_rgba(23,43,54,.06)] sm:p-9"><NuxtLink to="/" class="flex items-center gap-2"><img src="/brand/printy-mark.svg" alt="" aria-hidden="true" class="h-8 w-auto shrink-0" /><span class="font-extrabold tracking-[.1em] text-ink">PRINTY</span></NuxtLink><NuxtLink to="/" class="mt-7 inline-flex items-center gap-2 text-xs font-semibold text-muted"><ArrowLeft :size="14" /> Home</NuxtLink><p class="kicker mt-6">Buyer profile</p><h1 class="mt-2 text-2xl font-semibold tracking-tight text-ink">Start with a manager</h1><p class="mt-2 text-sm leading-6 text-muted">Choose who you want to coordinate your first request. Returning customers can continue with their existing manager.</p><div class="mt-5 flex gap-2 rounded-lg bg-[#fbf7ee] p-3 text-xs leading-5 text-[#806b49]"><Info :size="15" class="mt-0.5 shrink-0" /><span>This creates a fictional browser-only demo profile. No real registration, email, or SMS is sent.</span></div><form class="mt-5 grid gap-4 sm:grid-cols-2" @submit.prevent="create"><div class="sm:col-span-2"><label class="label" for="full-name">Your name</label><input id="full-name" v-model="name" class="field" :aria-invalid="!!errors.name" aria-describedby="name-help" required maxlength="80" placeholder="e.g. Amina Otieno" @blur="validate({name,email,phone})" @input="clear('name')"><FieldHint id="name-help" :error="errors.name"/></div><div><label class="label" for="new-email">Email</label><input id="new-email" v-model="email" type="email" class="field" :aria-invalid="!!errors.email" aria-describedby="email-help" required maxlength="120" placeholder="you@business.co.ke" @blur="validate({name,email,phone})" @input="clear('email')"><FieldHint id="email-help" :error="errors.email"/></div><div><label class="label" for="phone">Kenyan phone number</label><input id="phone" v-model="phone" class="field" :aria-invalid="!!errors.phone" aria-describedby="phone-help" required maxlength="20" placeholder="+254 7XX XXX XXX" @blur="validate({name,email,phone})" @input="clear('phone')"><FieldHint id="phone-help" :error="errors.phone"/></div><div class="sm:col-span-2"><label class="label" for="manager">Choose your print manager</label><select id="manager" v-model="managerId" class="field"><option v-for="manager in store.data.managers" :key="manager.id" :value="manager.id">{{ manager.name }} · {{ manager.serviceArea }}</option></select></div><p v-if="store.error" role="alert" class="sm:col-span-2 text-sm text-danger">{{ store.error }}</p><div class="sm:col-span-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-between"><NuxtLink to="/auth/demo" class="btn btn-quiet">Explore demo accounts</NuxtLink><button class="btn btn-primary">Create demo profile <ArrowRight :size="15" /></button></div></form></div></div></template>
+<template>
+  <AuthCard title="Create your account">
+    <div v-if="done" class="space-y-4" role="status">
+      <p class="text-sm leading-6 text-ink">{{ done.verification_required ? `We sent a verification link to ${done.email}. Open it to activate your account.` : 'Your account is ready.' }}</p>
+      <p v-if="kind === 'production'" class="text-sm text-muted">After signing in, open “Set up my print shop” in Settings.</p>
+      <NuxtLink :to="{ path: '/auth/sign-in', query: { email: form.email, ...route.query } }" class="btn btn-primary w-full">Go to sign in</NuxtLink>
+    </div>
+    <form v-else class="space-y-4" @submit.prevent="create">
+      <div>
+        <label class="label" for="kind">I want to</label>
+        <select id="kind" v-model="kind" class="field"><option value="client">Order printing</option><option value="partner">Manage print jobs for clients</option><option value="production">Print jobs in my shop</option></select>
+      </div>
+      <div><label class="label" for="name">Your name</label><input id="name" v-model="form.name" class="field" autocomplete="name" required></div>
+      <div><label class="label" for="email">Email</label><input id="email" v-model="form.email" type="email" class="field" autocomplete="email" required></div>
+      <div><label class="label" for="phone">M-Pesa phone number</label><input id="phone" v-model="form.phone" class="field" inputmode="tel" autocomplete="tel" placeholder="07XX XXX XXX"></div>
+      <div><label class="label" for="password">Password</label><input id="password" v-model="form.password" type="password" class="field" minlength="8" autocomplete="new-password" required></div>
+      <button class="btn btn-primary w-full" :disabled="busy">{{ busy ? 'Creating…' : 'Create account' }}</button>
+      <p class="text-center text-xs text-muted">Already registered? <NuxtLink to="/auth/sign-in" class="font-semibold text-action underline">Sign in</NuxtLink></p>
+    </form>
+  </AuthCard>
+</template>

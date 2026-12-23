@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { ArrowLeft, Mail } from 'lucide-vue-next'
-const email=ref('');const sent=ref(false);const error=ref('')
-function submit(){error.value='';if(!email.value.includes('@')){error.value='Enter a valid email address.';return}sent.value=true}
+const email = ref('')
+const done = ref('')
+const { busy, run } = useAction()
+async function send() {
+  const result = await run(() => api('auth/password-reset/', { method: 'POST', body: { email: email.value } }))
+  if (result !== undefined) done.value = result?.detail || 'If that email has an account, a reset link is on its way.'
+}
 </script>
-<template><div class="flex min-h-screen items-center justify-center bg-canvas px-4"><div class="w-full max-w-[450px] rounded-2xl border border-line bg-surface p-8"><NuxtLink to="/auth/sign-in" class="inline-flex items-center gap-2 text-xs font-semibold text-muted"><ArrowLeft :size="14" /> Sign in</NuxtLink><div class="mt-7 flex h-10 w-10 items-center justify-center rounded-xl bg-[#edf2f3] text-ink"><Mail :size="18" /></div><h1 class="mt-5 text-2xl font-semibold text-ink">Reset your password</h1><p class="mt-2 text-sm leading-6 text-muted">Enter your email to simulate the recovery flow. No email will be sent.</p><form v-if="!sent" class="mt-5 space-y-4" @submit.prevent="submit"><div><label class="label" for="reset-email">Email address</label><input id="reset-email" v-model="email" class="field" type="email" required></div><p v-if="error" role="alert" class="text-sm text-danger">{{ error }}</p><button class="btn btn-primary w-full">Continue</button></form><div v-else class="mt-5 rounded-lg border border-[#cde0d6] bg-[#edf6f1] p-4 text-sm leading-6 text-[#2e6b55]">If this were a live service, recovery instructions would be sent to <strong>{{ email }}</strong>. Continue to the simulated reset step.<NuxtLink to="/auth/reset-password" class="mt-3 block font-bold underline">Open reset form</NuxtLink></div></div></div></template>
+<template>
+  <AuthCard title="Reset your password">
+    <p v-if="done" class="text-sm text-ink" role="status">{{ done }}</p>
+    <form v-else class="space-y-4" @submit.prevent="send">
+      <div><label class="label" for="email">Email</label><input id="email" v-model="email" type="email" class="field" required></div>
+      <button class="btn btn-primary w-full" :disabled="busy">Send reset link</button>
+    </form>
+    <NuxtLink to="/auth/sign-in" class="mt-5 block text-center text-xs text-action underline">Back to sign in</NuxtLink>
+  </AuthCard>
+</template>
