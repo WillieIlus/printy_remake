@@ -1,5 +1,19 @@
 <script setup lang="ts">
-const first=ref('');const second=ref('');const done=ref(false);const error=ref('')
-function reset(){error.value='';if(first.value.length<8){error.value='Use at least 8 characters for this simulated password.';return}if(first.value!==second.value){error.value='The passwords do not match.';return}done.value=true}
+const route = useRoute()
+const password = ref('')
+const done = ref(false)
+const { busy, run } = useAction()
+async function reset() {
+  if (await run(() => api('auth/password-reset/confirm/', { method: 'POST', body: { key: route.query.key, password: password.value } }))) done.value = true
+}
 </script>
-<template><div class="flex min-h-screen items-center justify-center bg-canvas px-4"><div class="w-full max-w-[450px] rounded-2xl border border-line bg-surface p-8"><p class="kicker">Prototype only</p><h1 class="mt-2 text-2xl font-semibold text-ink">Choose a new password</h1><p class="mt-2 text-sm leading-6 text-muted">Password changes are not stored; this page demonstrates validation only.</p><form v-if="!done" class="mt-6 space-y-4" @submit.prevent="reset"><div><label class="label" for="password-one">New password</label><input id="password-one" v-model="first" class="field" type="password" minlength="8" required></div><div><label class="label" for="password-two">Confirm password</label><input id="password-two" v-model="second" class="field" type="password" required></div><p v-if="error" role="alert" class="text-sm text-danger">{{ error }}</p><button class="btn btn-primary w-full">Save demo password</button></form><div v-else class="mt-6 rounded-lg bg-[#edf6f1] p-4 text-sm text-success">Validation complete. No credential was changed.<NuxtLink to="/auth/demo" class="mt-3 block font-semibold underline">Choose a demo account</NuxtLink></div></div></div></template>
+<template>
+  <AuthCard title="Choose a new password">
+    <div v-if="done"><p class="text-sm text-ink" role="status">Your password has been changed.</p><NuxtLink to="/auth/sign-in" class="btn btn-primary mt-5 w-full">Sign in</NuxtLink></div>
+    <p v-else-if="!route.query.key" class="text-sm text-muted">Open the link in your reset email. <NuxtLink to="/auth/forgot-password" class="text-action underline">Request a new one</NuxtLink>.</p>
+    <form v-else class="space-y-4" @submit.prevent="reset">
+      <div><label class="label" for="pw">New password</label><input id="pw" v-model="password" type="password" minlength="8" autocomplete="new-password" class="field" required></div>
+      <button class="btn btn-primary w-full" :disabled="busy">Change password</button>
+    </form>
+  </AuthCard>
+</template>

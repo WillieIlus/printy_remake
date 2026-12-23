@@ -1,1 +1,1 @@
-<template><AppShell><SettingsPage role="manager" /></AppShell></template>
+<template><AppShell><SettingsPage><ManagerProfile /></SettingsPage></AppShell></template>

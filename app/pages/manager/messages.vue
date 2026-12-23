@@ -1,1 +1,1 @@
-<template><AppShell><ActivityPage role="manager" kind="messages" /></AppShell></template>
+<template><AppShell><MessagesPage role="manager" /></AppShell></template>

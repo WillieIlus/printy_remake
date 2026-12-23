@@ -1,0 +1,104 @@
+import type { Ref } from 'vue'
+
+type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: any; query?: Record<string, any> }
+
+function csrfToken() {
+  if (import.meta.server) return ''
+  const match = document.cookie.match(/(?:^|;\s*)(?:__Secure-|__Host-)?printy-csrf=([^;]+)/)
+  return match ? decodeURIComponent(match[1]!) : ''
+}
+
+let refreshing: Promise<boolean> | null = null
+
+/**
+ * Every call goes to /api/** on this origin and is proxied to printy_api.
+ * Django routes end in a slash, so paths are written that way.
+ */
+export async function api<T = any>(path: string, options: Options = {}): Promise<T> {
+  const role = useState<string>('activeRole', () => '')
+  const run = () => {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    const csrf = csrfToken()
+    if (csrf) headers['X-CSRFToken'] = csrf
+    if (role.value) headers['X-Printy-Active-Role'] = role.value
+    return $fetch<T>(`/api/${path}`, { ...options, headers, credentials: 'include' }) as Promise<T>
+  }
+  try {
+    return await run()
+  } catch (error: any) {
+    if (error?.response?.status !== 401 || path.startsWith('auth/') || import.meta.server) throw error
+    refreshing ??= $fetch('/api/auth/token/refresh/', {
+      method: 'POST', body: {}, credentials: 'include', headers: { 'X-CSRFToken': csrfToken() },
+    }).then(() => true, () => false).finally(() => { refreshing = null })
+    if (await refreshing) return await run()
+    useState('authUser').value = null
+    await navigateTo('/auth/sign-in')
+    throw error
+  }
+}
+
+/** Turns any backend error body into one readable sentence. */
+export function errorMessage(error: any): string {
+  const status = error?.response?.status
+  const data = error?.data
+  if (data && typeof data === 'object') {
+    const fields = data.field_errors && Object.keys(data.field_errors).length ? data.field_errors : null
+    if (fields) return Object.entries(fields).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${[v].flat().join(' ')}`).join(' · ')
+    for (const key of ['detail', 'message', 'error', 'reason']) if (typeof data[key] === 'string' && data[key]) return data[key]
+    const parts = Object.entries(data).filter(([, v]) => Array.isArray(v) || typeof v === 'string')
+    if (parts.length) return parts.map(([k, v]) => (k === 'non_field_errors' ? '' : `${k.replace(/_/g, ' ')}: `) + [v].flat().join(' ')).join(' · ')
+  }
+  if (status === 429) return 'Too many attempts. Wait a moment and try again.'
+  if (!status || status >= 500) return 'Printy could not be reached. Please try again.'
+  return 'That did not work. Please try again.'
+}
+
+/** Loads a resource in the browser and exposes loading, error and reload. */
+export function useResource<T = any>(loader: () => Promise<T>) {
+  const data = ref<T | null>(null) as Ref<T | null>
+  const error = ref('')
+  const loading = ref(true)
+  async function reload() {
+    error.value = ''
+    try { data.value = await loader() }
+    catch (e) { error.value = errorMessage(e) }
+    finally { loading.value = false }
+  }
+  onMounted(reload)
+  return { data, error, loading, reload }
+}
+
+/** Runs a mutation with a busy flag and toast feedback. */
+export function useAction() {
+  const busy = ref(false)
+  const toast = useToast()
+  async function run<T>(work: () => Promise<T>, success?: string): Promise<T | undefined> {
+    if (busy.value) return
+    busy.value = true
+    try {
+      const result = await work()
+      if (success) toast.show(success)
+      return result
+    } catch (e) {
+      toast.show(errorMessage(e), 'error')
+    } finally {
+      busy.value = false
+    }
+  }
+  return { busy, run }
+}
+
+export function useToast() {
+  const toast = useState<{ text: string; kind: 'ok' | 'error' } | null>('toast', () => null)
+  return {
+    toast,
+    show: (text: string, kind: 'ok' | 'error' = 'ok') => { toast.value = { text, kind } },
+    clear: () => { toast.value = null },
+  }
+}
+
+/** DRF returns either a bare array, {results: []} or a named list. */
+export function asList(value: any, key = 'results'): any[] {
+  if (Array.isArray(value)) return value
+  return value?.[key] ?? []
+}

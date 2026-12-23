@@ -1,1 +1,1 @@
-<template><AppShell><ActivityPage role="printer" kind="notifications" /></AppShell></template>
+<template><AppShell><NotificationsPage /></AppShell></template>

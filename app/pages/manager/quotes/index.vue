@@ -1,1 +1,1 @@
-<template><AppShell><QuoteListPage role="manager" /></AppShell></template>
+<template><AppShell><PageHeader title="Quote requests"><NuxtLink to="/manager/quotes/new" class="btn btn-primary">New request</NuxtLink></PageHeader><section class="app-surface overflow-hidden"><QuoteList role="manager" /></section></AppShell></template>
