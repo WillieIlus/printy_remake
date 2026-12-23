@@ -1,0 +1,28 @@
+import { defineConfig, devices } from '@playwright/test'
+
+export default defineConfig({
+  testDir: './tests/e2e',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  reporter: process.env.CI ? 'github' : 'list',
+  use: {
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000',
+    trace: 'on-first-retry',
+  },
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+  ],
+  webServer: process.env.CI
+    ? {
+        command: 'yarn build && node .output/server/index.mjs',
+        url: 'http://127.0.0.1:3000',
+        reuseExistingServer: false,
+        timeout: 300000,
+        env: {
+          NUXT_API_BASE: process.env.NUXT_API_BASE || 'http://127.0.0.1:8000',
+          NUXT_PARTITIONED_COOKIES: 'false',
+        },
+      }
+    : undefined,
+})

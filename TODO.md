@@ -40,7 +40,11 @@ waiting on artwork. Uploading closes once the file is approved.
 ## Frontend
 
 - [ ] Automated tests cover only `app/utils/format.ts` (`yarn test`). There are no component or
-      end-to-end tests in the repository.
+      end-to-end tests in the repository. A Playwright smoke suite now lives in `tests/e2e/`.
+- [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab
+      `sessionStorage` is no longer the only option. Decision: keep `sessionStorage` for guests and the
+      anonymous calculator; migrate signed-in users to server-side drafts in a follow-up. Multi-role
+      account switching stays in `localStorage` (it is not a demo switcher).
 
 ## Not yet tested
 
