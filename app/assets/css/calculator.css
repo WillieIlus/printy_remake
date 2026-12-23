@@ -46,7 +46,7 @@
 }
 * { box-sizing: border-box; }
     .mono {
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-variant-numeric: tabular-nums;
     }
 
@@ -66,7 +66,7 @@
     .eyebrow {
       margin: 0 0 7px;
       color: var(--orange-deep);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.17em;
@@ -99,7 +99,7 @@
       background: var(--paper-2);
       box-shadow: var(--shadow-inset);
       color: var(--ink-2);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.1em;
@@ -162,7 +162,7 @@
       background: rgb(253 251 244 / 0.9);
       color: var(--orange);
       box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6), 0 1px 2px rgb(168 48 26 / 0.16);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 9px;
       font-weight: 700;
       letter-spacing: 0.12em;
@@ -200,7 +200,7 @@
     .field-label {
       margin: 0;
       color: var(--ink-2);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.13em;
@@ -319,7 +319,7 @@
       background: transparent;
       color: var(--ink);
       text-align: center;
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 15px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
@@ -444,7 +444,7 @@
     .price-top-label {
       margin: 0;
       color: var(--accent-orange);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.16em;
@@ -457,7 +457,7 @@
       border: 1px solid rgb(246 244 238 / 0.28);
       border-radius: 5px;
       color: rgb(246 244 238 / 0.78);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 9px;
       font-weight: 600;
       letter-spacing: 0.12em;
@@ -467,7 +467,7 @@
 
     .price-value {
       margin: 14px 0 0;
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: clamp(34px, 4vw, 42px);
       font-weight: 700;
       line-height: 1;
@@ -552,7 +552,7 @@
       flex-direction: column;
       gap: 3px;
       color: var(--ink-3);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 9px;
       font-weight: 600;
       letter-spacing: 0.12em;
@@ -568,7 +568,7 @@
     }
 
     .speed-price {
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 19px;
       font-weight: 700;
       letter-spacing: -0.02em;
@@ -598,7 +598,7 @@
       background: linear-gradient(180deg, var(--accent-orange) 0%, var(--orange) 65%);
       color: #FFFFFF;
       box-shadow: -2px 2px 0 rgb(168 48 26 / 0.12);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 8px;
       font-weight: 700;
       letter-spacing: 0.1em;
@@ -725,7 +725,7 @@
       background: linear-gradient(180deg, var(--accent-orange) 0%, var(--orange) 60%);
       color: #FFFFFF;
       box-shadow: -2px 2px 0 rgb(168 48 26 / 0.14);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 10px;
       font-weight: 700;
       line-height: 1;
@@ -746,7 +746,7 @@
       background: linear-gradient(180deg, #FFF9F5 0%, #FBE5DC 100%);
       color: var(--orange-deep);
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), inset 0 0 0 1px var(--line), 0 4px 10px -5px rgb(28 24 20 / 0.25);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-weight: 600;
     }
     .manager-card.big .avatar { width: 72px; height: 72px; font-size: 18px; }
@@ -769,14 +769,14 @@
       background: linear-gradient(180deg, #FFFDF8 0%, #EFE7D7 100%);
       color: var(--ink-2);
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 0 rgb(28 24 20 / 0.06);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 9px;
       font-weight: 600;
       letter-spacing: 0.08em;
       text-transform: uppercase;
     }
     .verified svg { color: var(--orange); }
-    .on-time { color: var(--ink-3); font-family: "Aglet Sans", ui-monospace, monospace; font-size: 10.5px; }
+    .on-time { color: var(--ink-3); font-family: "Aglet Sans", ui-sans-serif, sans-serif; font-size: 10.5px; }
     .availability { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--ink-2); font-size: 12px; }
 
     .manager-divider {
@@ -793,9 +793,9 @@
 
     .manager-ready { margin: 0; font-size: 12.5px; font-weight: 500; }
     .manager-card.small .manager-ready { font-size: 11.5px; }
-    .manager-price { margin: 0; font-family: "Aglet Sans", ui-monospace, monospace; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .manager-price { margin: 0; font-family: "Aglet Sans", ui-sans-serif, sans-serif; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
     .manager-card.small .manager-price { font-size: 15px; }
-    .manager-note { margin: 2px 0 0; color: var(--ink-3); font-family: "Aglet Sans", ui-monospace, monospace; font-size: 9.5px; }
+    .manager-note { margin: 2px 0 0; color: var(--ink-3); font-family: "Aglet Sans", ui-sans-serif, sans-serif; font-size: 9.5px; }
 
     .manager-actions { display: flex; flex-direction: column; gap: 7px; margin-top: auto; padding-top: 18px; }
     .manager-card.small .manager-actions { padding-top: 12px; }
@@ -827,7 +827,7 @@
       border-bottom-left-radius: 16px;
       background: var(--brand);
       color: #FFFFFF;
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 10.5px;
       font-weight: 600;
       line-height: 1;
@@ -844,7 +844,7 @@
       border-radius: 4px;
       background: rgb(253 251 244 / 0.85);
       color: var(--brand);
-      font-family: "Aglet Sans", ui-monospace, monospace;
+      font-family: "Aglet Sans", ui-sans-serif, sans-serif;
       font-size: 9px;
       font-weight: 700;
       letter-spacing: 0.12em;
