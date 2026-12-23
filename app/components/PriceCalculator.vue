@@ -31,9 +31,16 @@ const HINTS: Record<string, [string, string]> = {
   requested_gsm: ['Paper weight', 'GSM'], print_sides: ['Sides', 'Print sides'], color_mode: ['Colour', 'Ink'], lamination: ['Cover finish', 'Optional'], corner_rounding: ['Corners', 'Corner shape'],
 }
 const PRESETS = [100, 300, 500, 1000]
+// Display wording only: the backend sends product names but no category text.
+const CATEGORIES: Record<string, string> = {
+  business_card: 'Stationery', flyer: 'Marketing print', label_sticker: 'Labels and stickers',
+  letterhead: 'Office stationery', booklet: 'Bound print', large_format: 'Posters and banners',
+}
 const ORDER = ['finished_size', 'quantity', 'requested_paper_category', 'requested_gsm', 'color_mode', 'print_sides', 'lamination', 'corner_rounding']
 const rank = (key: string) => (ORDER.indexOf(key) + 1) || ORDER.length + 1
 const fields = computed<any[]>(() => [...(product.value?.fields || [])].sort((a, b) => rank(a.key) - rank(b.key)))
+const quantityField = computed(() => fields.value.find(f => f.key === 'quantity'))
+const optionFields = computed(() => fields.value.filter(f => f.key !== 'quantity'))
 const title = (field: any) => HINTS[field.key]?.[0] || field.label
 const hint = (field: any) => HINTS[field.key]?.[1] || (field.required ? '' : 'Optional')
 const isToggle = (field: any) => field.type === 'boolean' || field.type === 'checkbox'
@@ -178,24 +185,37 @@ async function submit() {
             <div class="console-tray">
               <div class="field-card">
                 <div class="field-head"><p class="field-label">Product</p><p class="field-hint">Estimated buyer prices</p></div>
-                <div class="chip-row" role="group" aria-label="Product">
-                  <button v-for="p in products" :key="p.key" type="button" class="chip" :class="{ 'is-selected': productKey === p.key }" :aria-pressed="productKey === p.key" :disabled="p.available === false" :title="p.available === false ? p.unavailable_reason || 'Not available yet' : ''" @click="productKey = p.key">{{ p.label }}</button>
+                <div class="product-grid" role="group" aria-label="Product">
+                  <button v-for="p in products" :key="p.key" type="button" class="product-card" :class="{ 'is-selected': productKey === p.key }" :aria-pressed="productKey === p.key" :disabled="p.available === false" :title="p.unavailable_reason || undefined" @click="productKey = p.key">
+                    <span class="product-card-name">{{ p.label }}</span>
+                    <span class="product-card-category">{{ p.available === false ? 'Not available yet' : CATEGORIES[p.key] || 'Print' }}</span>
+                  </button>
                 </div>
               </div>
 
-              <div v-for="field in fields" :key="field.key" class="field-card">
-                <div class="field-head"><p class="field-label">{{ title(field) }}</p><p class="field-hint">{{ hint(field) }}</p></div>
-                <div v-if="field.key === 'quantity'" class="qty-row">
-                  <div class="chip-row">
-                    <button v-for="n in PRESETS" :key="n" type="button" class="chip" :class="{ 'is-selected': inputs.quantity === n }" :aria-pressed="inputs.quantity === n" @click="inputs.quantity = n">{{ n.toLocaleString('en-KE') }}</button>
-                  </div>
-                  <div class="quantity-field">
-                    <button type="button" class="qty-key" aria-label="Decrease quantity" @click="step('quantity', -50)">−</button>
-                    <input v-model.number="inputs.quantity" class="qty-input" type="number" min="1" aria-label="Custom quantity" required>
-                    <button type="button" class="qty-key" aria-label="Increase quantity" @click="step('quantity', 50)">+</button>
+              <div class="field-card split">
+                <div v-if="quantityField">
+                  <div class="field-head"><p class="field-label">Quantity</p><p class="field-hint">Number of pieces</p></div>
+                  <div class="qty-row">
+                    <div class="chip-row" role="group" aria-label="Quantity presets">
+                      <button v-for="n in PRESETS" :key="n" type="button" class="chip" :class="{ 'is-selected': inputs.quantity === n }" :aria-pressed="inputs.quantity === n" @click="inputs.quantity = n">{{ n.toLocaleString('en-KE') }}</button>
+                    </div>
+                    <div class="quantity-field">
+                      <button type="button" class="qty-key" aria-label="Decrease quantity" :disabled="!(Number(inputs.quantity) > 1)" @click="step('quantity', -50)">−</button>
+                      <input v-model.number="inputs.quantity" class="qty-input" type="number" min="1" aria-label="Custom quantity" required>
+                      <button type="button" class="qty-key" aria-label="Increase quantity" @click="step('quantity', 50)">+</button>
+                    </div>
                   </div>
                 </div>
-                <div v-else-if="field.options || isToggle(field)" class="chip-row" role="group" :aria-label="field.label">
+                <div>
+                  <div class="field-head"><p class="field-label"><label for="calc-location">Delivery / collection location</label></p><p class="field-hint">Optional</p></div>
+                  <input id="calc-location" v-model="location" class="well-input" type="text" placeholder="e.g. Westlands, weekday morning">
+                </div>
+              </div>
+
+              <div v-for="field in optionFields" :key="field.key" class="field-card">
+                <div class="field-head"><p class="field-label">{{ title(field) }}</p><p class="field-hint">{{ hint(field) }}</p></div>
+                <div v-if="field.options || isToggle(field)" class="chip-row" role="group" :aria-label="field.label">
                   <button v-for="o in choices(field)" :key="String(o.value)" type="button" class="chip" :class="{ 'is-selected': selected(field, o.value) }" :aria-pressed="selected(field, o.value)" @click="inputs[field.key] = o.value">{{ o.label }}</button>
                 </div>
                 <input v-else-if="field.type === 'number'" v-model.number="inputs[field.key]" type="number" min="1" class="well-input" :aria-label="field.label" :placeholder="field.required ? '' : 'Optional'" :required="field.required">
@@ -217,9 +237,8 @@ async function submit() {
               </div>
 
               <div class="field-card">
-                <div class="field-head"><p class="field-label">Delivery note</p><p class="field-hint">Optional</p></div>
-                <input v-model="location" class="well-input" type="text" placeholder="e.g. Deliver to Westlands, weekday morning" aria-label="Delivery location">
-                <input v-model="notes" class="well-input" type="text" placeholder="Anything else your manager should know" aria-label="Notes for your manager" style="margin-top: 8px">
+                <div class="field-head"><p class="field-label">Note for your manager</p><p class="field-hint">Optional</p></div>
+                <input v-model="notes" class="well-input" type="text" placeholder="Anything else your manager should know" aria-label="Notes for your manager">
               </div>
             </div>
           </section>
@@ -315,7 +334,7 @@ async function submit() {
                     <p class="manager-note">Estimated buyer price</p>
                   </div>
                 </div>
-                <div class="manager-actions"><button type="button" class="btn ghost" :aria-pressed="managerId === m.public_id" @click="pick(m.public_id)">{{ managerId === m.public_id ? `${firstName(m.display_name)} chosen` : `Choose ${firstName(m.display_name)}` }}</button></div>
+                <div class="manager-actions"><button type="button" class="btn outline" :aria-pressed="managerId === m.public_id" @click="pick(m.public_id)">{{ managerId === m.public_id ? `${firstName(m.display_name)} chosen` : `Choose ${firstName(m.display_name)}` }}</button></div>
               </article>
             </div>
           </div>
