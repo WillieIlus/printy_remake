@@ -912,3 +912,17 @@
     }
   
 .pulse-dot.busy { background: #A87A05; box-shadow: none; }
+
+/* Estimate and Live use the same orange corner ribbon as the recommended card. */
+.console-lip > .corner-ribbon { z-index: 2; }
+.price-panel > .corner-ribbon { position: absolute; z-index: 2; }
+
+/* Job details: one sheet, with a horizontal line between categories. */
+.console-tray { gap: 0; padding: 4px 24px 8px; }
+.console-tray .field-card { padding: 18px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.console-tray .field-card + .field-card { border-top: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .console-tray { gap: 0; padding: 2px 16px 6px; }
+  .console-tray .field-card { padding: 15px 0; }
+}
+.price-panel::before { content: none; }

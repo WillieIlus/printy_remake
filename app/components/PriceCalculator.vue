@@ -173,7 +173,7 @@ async function submit() {
           <section class="console-card" aria-labelledby="job-details-title">
             <div class="console-lip">
               <div><p class="eyebrow" style="margin-bottom: 4px">Job details</p><h2 id="job-details-title">Build your print job</h2></div>
-              <span class="stamp">Estimate</span>
+              <span class="corner-ribbon">Estimate</span>
             </div>
             <div class="console-tray">
               <div class="field-card">
@@ -226,7 +226,8 @@ async function submit() {
 
           <aside class="estimate-column">
             <section class="price-panel" aria-label="Estimated buyer price" aria-live="polite">
-              <div class="price-top"><p class="price-top-label">Estimated buyer price</p><span class="price-stamp">Live</span></div>
+              <div class="price-top"><p class="price-top-label">Estimated buyer price</p></div>
+              <span class="corner-ribbon">Live</span>
               <p class="price-value">{{ pricing ? '…' : price || '—' }}</p>
               <p v-if="previewError" class="price-sub">{{ previewError }}</p>
               <p v-else-if="chosenSpeed" class="price-sub">{{ words(chosenSpeed.key) }} speed<template v-if="ready(chosenSpeed)"> · {{ ready(chosenSpeed) }}</template></p>
