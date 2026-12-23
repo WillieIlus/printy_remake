@@ -45,7 +45,7 @@ async function submit() {
             <div><label class="label" for="c-email">Email (optional)</label><input id="c-email" v-model="client.email" type="email" class="field"></div>
             <div><label class="label" for="c-company">Company (optional)</label><input id="c-company" v-model="client.company" class="field"></div>
           </div>
-          <label class="flex items-start gap-2 text-sm text-ink"><input v-model="client.contact_permitted" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#e54725]" required>The client has agreed that Printy may contact them.</label>
+          <label class="flex items-start gap-2 text-sm text-ink"><input v-model="client.contact_permitted" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#d64225]" required>The client has agreed that Printy may contact them.</label>
         </section>
         <section class="app-surface space-y-4 p-5">
           <h2 class="font-bold text-ink">Job</h2>
@@ -57,7 +57,7 @@ async function submit() {
                 <option v-if="!field.required" :value="undefined">No preference</option>
                 <option v-for="o in field.options" :key="String(o.value)" :value="o.value">{{ o.label }}</option>
               </select>
-              <input v-else-if="field.type === 'boolean' || field.type === 'checkbox'" :id="`f-${field.key}`" v-model="inputs[field.key]" type="checkbox" class="h-5 w-5 accent-[#e54725]">
+              <input v-else-if="field.type === 'boolean' || field.type === 'checkbox'" :id="`f-${field.key}`" v-model="inputs[field.key]" type="checkbox" class="h-5 w-5 accent-[#d64225]">
               <input v-else-if="field.type === 'number'" :id="`f-${field.key}`" v-model.number="inputs[field.key]" type="number" min="1" class="field" :required="field.required">
               <input v-else :id="`f-${field.key}`" v-model="inputs[field.key]" class="field" :required="field.required">
             </div>

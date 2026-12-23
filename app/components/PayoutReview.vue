@@ -27,7 +27,7 @@ async function act(p: any, action: 'approve' | 'retry') {
           <p class="mt-1 flex flex-wrap items-center gap-2 text-sm"><StatusBadge :status="p.status" :label="words(p.status)" /><span class="text-danger">{{ p.failure_reason || p.waiting_detail || words(p.waiting_reason) }}</span></p>
           <form class="mt-3 space-y-2" @submit.prevent="act(p, p.can_approve ? 'approve' : 'retry')">
             <input v-model="reasons[p.id]" class="field" aria-label="Reason for the audit log" placeholder="Reason (kept in the audit log)" required>
-            <label v-if="p.can_approve" class="flex items-start gap-2 text-sm text-ink"><input v-model="notPaid[p.id]" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#e54725]">I checked M-Pesa: this money has not already been sent.</label>
+            <label v-if="p.can_approve" class="flex items-start gap-2 text-sm text-ink"><input v-model="notPaid[p.id]" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#d64225]">I checked M-Pesa: this money has not already been sent.</label>
             <button class="btn btn-secondary" :disabled="busy">{{ p.can_approve ? 'Approve payout' : 'Retry payout' }}</button>
           </form>
         </li>

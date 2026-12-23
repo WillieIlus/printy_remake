@@ -3,21 +3,15 @@
 Status on 23 December 2026, after testing against a local `printy_api` (commit `13a629a`).
 M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was printed to the console.
 
-## Backend (`printy_api`): apply the patch
+## Backend (`printy_api`): patch applied
 
-`backend-patches/printy_api-gaps.patch` is written against `13a629a` and is **not yet applied** to
-`printy_api`. From a checkout of that repository:
-
-```bash
-git apply /path/to/backend-patches/printy_api-gaps.patch
-python -m pytest api/test_gap_closure.py
-```
+`backend-patches/printy_api-gaps.patch` has been applied to `printy_api` (`main` now includes the
+gap closures, plus a Postgres row-lock fix). The manager reply, share link and dispute controls
+now work against the backend.
 
 It covers walk-in job specs, manager replies, share links, opening a dispute, artwork after
 acceptance, declined request status, job titles and duplicate failure messages. There are no model
-changes or migrations. The full suite had the same 5 failures before and after the patch.
-
-Until it is applied, the manager reply, share link and dispute controls show the server's error.
+changes or migrations.
 
 Decision made in the patch: a buyer can upload artwork after accepting a quote while payment is
 waiting on artwork. Uploading closes once the file is approved.

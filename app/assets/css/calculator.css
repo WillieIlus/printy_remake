@@ -1,6 +1,6 @@
 /* Generated from the attached printy-calculator.html and recommended-manager-card.html. */
 .calc {
-  --brand: #E54725;
+  --brand: #D64225;
   --brand-deep: #A8301A;
       --paper: #F6F4EE;
       --paper-2: #ECE8DE;
@@ -11,8 +11,8 @@
       --ink-3: #8B857A;
       --line: rgb(28 24 20 / 0.14);
       --line-strong: rgb(28 24 20 / 0.32);
-      --orange: #E54725;
-      --accent-orange: #F06A4B;
+      --orange: #D64225;
+      --accent-orange: #D64225;
       --orange-deep: #A8301A;
       --orange-soft: #FDECE6;
       --green: #2FBF71;
