@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const route = useRoute()
+const cookies = useCookieAccess()
 const auth = useAuth()
 const email = ref(String(route.query.email || ''))
 const password = ref('')
@@ -14,7 +15,10 @@ async function signIn() {
     // The password was accepted, so a missing session means the browser dropped the sign-in cookie
     // (usual when the site is embedded in another page).
     if (!auth.user.value) {
-      error.value = 'Your password was accepted, but your browser did not keep you signed in. Open Printy in its own browser tab and try again, or allow cookies for this site.'
+      await cookies.check()
+      // The probe can pass while sign-in cookies are still dropped; a new tab is then the way in.
+      if (cookies.state.value === 'ok') cookies.state.value = 'newtab'
+      error.value = 'Your password was accepted, but your browser did not keep you signed in. Use the button at the bottom of the screen.'
       return
     }
     const next = String(route.query.next || '')

@@ -12,4 +12,5 @@ watch(() => route.path, clear)
 <template>
   <NuxtLayout><NuxtPage /></NuxtLayout>
   <ToastHost />
+  <CookieBar />
 </template>

@@ -16,8 +16,11 @@ let refreshing: Promise<boolean> | null = null
  */
 export async function api<T = any>(path: string, options: Options = {}): Promise<T> {
   const role = useState<string>('activeRole', () => '')
+  // After the browser grants storage access, the proxy must not partition new cookies.
+  const storage = useState<boolean>('storageAccess', () => false)
+  const access = (): Record<string, string> => (storage.value ? { 'x-storage-access': '1' } : {})
   const run = () => {
-    const headers: Record<string, string> = { Accept: 'application/json' }
+    const headers: Record<string, string> = { Accept: 'application/json', ...access() }
     const csrf = csrfToken()
     if (csrf) headers['X-CSRFToken'] = csrf
     if (role.value) headers['X-Printy-Active-Role'] = role.value
@@ -28,7 +31,7 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
   } catch (error: any) {
     if (error?.response?.status !== 401 || path.startsWith('auth/') || import.meta.server) throw error
     refreshing ??= $fetch('/api/auth/token/refresh/', {
-      method: 'POST', body: {}, credentials: 'include', headers: { 'X-CSRFToken': csrfToken() },
+      method: 'POST', body: {}, credentials: 'include', headers: { 'X-CSRFToken': csrfToken(), ...access() },
     }).then(() => true, () => false).finally(() => { refreshing = null })
     if (await refreshing) return await run()
     useState('authUser').value = null

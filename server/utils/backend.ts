@@ -10,7 +10,8 @@ export function forwardToBackend(event: H3Event) {
     fetchOptions: { redirect: 'manual' },
     onResponse(ev) {
       // Only needed when the app is embedded in a cross-site iframe.
-      if (String(partitionedCookies) !== 'true') return
+      // A browser that granted storage access keeps ordinary cookies instead.
+      if (String(partitionedCookies) !== 'true' || getHeader(ev, 'x-storage-access')) return
       const cookies = ev.node.res.getHeader('set-cookie')
       if (!cookies) return
       const list = Array.isArray(cookies) ? cookies : [String(cookies)]
