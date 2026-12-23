@@ -8,10 +8,24 @@ function csrfToken() {
   return match ? decodeURIComponent(match[1]!) : ''
 }
 
+/** The backend's readable marker that a session exists. It holds no token. */
+function hasSessionHint() {
+  return import.meta.client && /(?:^|;\s*)(?:__Secure-|__Host-)?printy-session=/.test(document.cookie)
+}
+
 let refreshing: Promise<boolean> | null = null
 
+/** Where the browser reaches printy_api. Empty means this origin (the proxy). */
+export function apiOrigin() {
+  return originOf(useRuntimeConfig().public.apiBaseUrl as string)
+}
+
+export function fileUrl(url?: string | null) {
+  return localUrl(url, apiOrigin())
+}
+
 /**
- * Every call goes to /api/** on this origin and is proxied to printy_api.
+ * Calls printy_api, directly or through this app's /api proxy.
  * Django routes end in a slash, so paths are written that way.
  */
 export async function api<T = any>(path: string, options: Options = {}): Promise<T> {
@@ -19,21 +33,26 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
   // After the browser grants storage access, the proxy must not partition new cookies.
   const storage = useState<boolean>('storageAccess', () => false)
   const access = (): Record<string, string> => (storage.value ? { 'x-storage-access': '1' } : {})
+  const origin = apiOrigin()
   const run = () => {
     const headers: Record<string, string> = { Accept: 'application/json', ...access() }
     const csrf = csrfToken()
     if (csrf) headers['X-CSRFToken'] = csrf
     if (role.value) headers['X-Printy-Active-Role'] = role.value
-    return $fetch<T>(`/api/${path}`, { ...options, headers, credentials: 'include' }) as Promise<T>
+    return $fetch<T>(`${origin}/api/${path}`, { ...options, headers, credentials: 'include' }) as Promise<T>
   }
   try {
     return await run()
   } catch (error: any) {
-    if (error?.response?.status !== 401 || path.startsWith('auth/') || import.meta.server) throw error
-    refreshing ??= $fetch('/api/auth/token/refresh/', {
+    // On page load auth/me/ may find only the short-lived access cookie gone, so it can refresh too.
+    const booting = path === 'auth/me/'
+    if (error?.response?.status !== 401 || import.meta.server || (path.startsWith('auth/') && !(booting && hasSessionHint()))) throw error
+    refreshing ??= $fetch(`${origin}/api/auth/token/refresh/`, {
       method: 'POST', body: {}, credentials: 'include', headers: { 'X-CSRFToken': csrfToken(), ...access() },
     }).then(() => true, () => false).finally(() => { refreshing = null })
     if (await refreshing) return await run()
+    // The route guard decides whether this page needs a session.
+    if (booting) throw error
     useState('authUser').value = null
     await navigateTo('/auth/sign-in')
     throw error

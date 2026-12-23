@@ -108,7 +108,7 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Artwork</h2>
               <p class="mt-2 text-sm text-muted">{{ q.artwork?.approved ? 'Approved.' : q.artwork?.reference || words(q.artwork?.review?.state || q.artwork?.state) }}</p>
-              <ul class="mt-2 text-sm"><li v-for="a in q.attachments" :key="a.id"><a :href="localUrl(a.file_url || a.download_url || a.file)" class="text-action underline">{{ a.name || a.original_filename || 'Attached file' }}</a></li></ul>
+              <ul class="mt-2 text-sm"><li v-for="a in q.attachments" :key="a.id"><a :href="fileUrl(a.file_url || a.download_url || a.file)" class="text-action underline">{{ a.name || a.original_filename || 'Attached file' }}</a></li></ul>
               <div v-if="!q.artwork?.approved && (!q.managed_job || q.attachments?.length)" class="mt-3 space-y-2">
                 <input v-model="artworkNote" class="field" aria-label="Artwork note" placeholder="Note (needed when asking for changes)">
                 <div class="flex flex-wrap gap-2">

@@ -51,7 +51,7 @@ async function withManager() {
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Artwork</h2>
               <p class="mt-2 text-sm text-muted">{{ q.artwork?.approved ? 'Artwork approved.' : q.artwork?.review?.note || q.artwork?.reference || (q.artwork?.state === 'missing' ? 'No file received yet.' : words(q.artwork?.review?.state || q.artwork?.state)) }}</p>
-              <ul class="mt-2 text-sm"><li v-for="a in q.attachments" :key="a.id"><a :href="localUrl(a.file_url || a.download_url || a.file)" class="text-action underline">{{ a.name || a.original_filename || 'Attached file' }}</a></li></ul>
+              <ul class="mt-2 text-sm"><li v-for="a in q.attachments" :key="a.id"><a :href="fileUrl(a.file_url || a.download_url || a.file)" class="text-action underline">{{ a.name || a.original_filename || 'Attached file' }}</a></li></ul>
               <div v-if="beforeAccept || artworkDue" class="mt-4 flex flex-wrap gap-2"><FileInput :busy="busy" @file="upload" /><button v-if="beforeAccept" type="button" class="btn btn-quiet" :disabled="busy" @click="withManager">My manager already has it</button></div>
             </section>
             <section v-if="conversation.length || open" class="app-surface p-5">

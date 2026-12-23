@@ -287,7 +287,7 @@ async function submit() {
               <span class="corner-ribbon">Recommended</span>
               <span v-if="managerId === m.public_id" class="your-stamp">Your manager</span>
               <div class="manager-top">
-                <span class="avatar" aria-hidden="true"><img v-if="m.photo_url" :src="localUrl(m.photo_url)" alt="" style="width: 100%; height: 100%; border-radius: inherit; object-fit: cover"><template v-else>{{ initials(m.display_name) }}</template></span>
+                <span class="avatar" aria-hidden="true"><img v-if="m.photo_url" :src="fileUrl(m.photo_url)" alt="" style="width: 100%; height: 100%; border-radius: inherit; object-fit: cover"><template v-else>{{ initials(m.display_name) }}</template></span>
                 <div class="who">
                   <p class="manager-name">{{ m.display_name }}</p>
                   <div class="trust-row">
@@ -315,7 +315,7 @@ async function submit() {
             <div v-if="shown.length > 1" class="smalls" :class="{ one: shown.length === 2 }">
               <article v-for="m in shown.slice(1)" :key="m.public_id" class="manager-card small" :class="{ 'is-chosen': managerId === m.public_id }">
                 <div class="manager-top">
-                  <span class="avatar" aria-hidden="true"><img v-if="m.photo_url" :src="localUrl(m.photo_url)" alt="" style="width: 100%; height: 100%; border-radius: inherit; object-fit: cover"><template v-else>{{ initials(m.display_name) }}</template></span>
+                  <span class="avatar" aria-hidden="true"><img v-if="m.photo_url" :src="fileUrl(m.photo_url)" alt="" style="width: 100%; height: 100%; border-radius: inherit; object-fit: cover"><template v-else>{{ initials(m.display_name) }}</template></span>
                   <div class="who">
                     <p class="manager-name">{{ m.display_name }}</p>
                     <div class="trust-row">

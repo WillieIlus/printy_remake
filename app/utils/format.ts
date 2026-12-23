@@ -26,10 +26,16 @@ export function tone(status?: string | null) {
   return 'status-neutral'
 }
 
-/** Backend file links are absolute to the API host; serve them through this origin instead. */
-export function localUrl(url?: string | null) {
+/** Points a backend file link at this origin, or at the API's own origin on static hosting. */
+export function localUrl(url?: string | null, origin = '') {
   if (!url) return ''
-  return url.replace(/^https?:\/\/[^/]+(?=\/(api|media)\/)/, '')
+  const path = url.replace(/^https?:\/\/[^/]+(?=\/(api|media)\/)/, '')
+  return /^\/(api|media)\//.test(path) ? origin + path : path
+}
+
+/** "https://api.printy.ke/api/" and "https://api.printy.ke" name the same backend. */
+export function originOf(apiBaseUrl?: string) {
+  return (apiBaseUrl || '').trim().replace(/\/+$/, '').replace(/\/api$/, '')
 }
 
 /** Maps the backend's deep links (/app/...) onto this app's routes. */

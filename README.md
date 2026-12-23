@@ -15,21 +15,45 @@ yarn dev
 yarn test       # unit tests
 ```
 
-For production, `yarn build` (includes type-checking) then
-`node .output/server/index.mjs`.
+## Deploy
+
+### Static site
+
+The browser calls `printy_api` directly; no Node process runs.
+
+```bash
+NUXT_PUBLIC_API_BASE_URL=https://api.printy.ke yarn generate
+```
+
+| Host setting | Value |
+| --- | --- |
+| Build command | `yarn generate` |
+| Publish directory | `.output/public` |
+| Catch-all document | `200.html` (needed for links such as `/share/…` and `/buyer/jobs/1`) |
+| Build variable | `NUXT_PUBLIC_API_BASE_URL` (a trailing `/api` is accepted) |
+
+The address is fixed at build time, so rebuild after changing it.
+
+The site and the API must share a registrable domain, such as `printy.ke` and `api.printy.ke`.
+On unrelated domains the sign-in cookies are third-party and sign-in fails.
+
+On the backend, add the site's address to `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`, set
+`FRONTEND_URL` to it, and keep `AUTH_COOKIE_CSRF_DOMAIN` and `AUTH_COOKIE_HINT_DOMAIN` on the shared
+domain (both default to `.printy.ke`).
+
+### Node server
+
+`yarn build`, then `node .output/server/index.mjs`. Leave `NUXT_PUBLIC_API_BASE_URL` empty: the
+browser only talks to this app, and `server/routes/api` and `server/routes/media` forward to Django.
+Set `FRONTEND_URL` on the backend and add that origin to `CSRF_TRUSTED_ORIGINS`.
 
 ## Configuration
 
 | Variable | Purpose |
 | --- | --- |
-| `NUXT_API_BASE` | Address of the Django backend, used by the server-side proxy. |
-| `NUXT_PARTITIONED_COOKIES` | `true` only when the site is embedded in a cross-site iframe (for example a hosted preview). |
-
-The browser only talks to this app. `server/routes/api` and `server/routes/media`
-forward to Django, so auth cookies stay first-party.
-
-On the backend, set `FRONTEND_URL` to this app's public address (email and SMS
-links use it) and add that origin to `CSRF_TRUSTED_ORIGINS`.
+| `NUXT_PUBLIC_API_BASE_URL` | Static builds only: the API address the browser calls. |
+| `NUXT_API_BASE` | Node server and `yarn dev`: where the proxy forwards to. |
+| `NUXT_PARTITIONED_COOKIES` | `true` only when the proxied app is embedded in a cross-site iframe. |
 
 ## Layout
 

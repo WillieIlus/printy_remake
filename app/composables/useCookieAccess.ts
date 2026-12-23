@@ -16,6 +16,8 @@ export function useCookieAccess() {
   }
 
   async function check() {
+    // A static site has no /cookie-check route and is not the preview-in-a-frame case it exists for.
+    if (apiOrigin()) return
     if (!navigator.cookieEnabled) { state.value = 'off'; return }
     // Outside a frame the site's cookies are first-party and need no permission.
     if (window.self === window.top) { state.value = 'ok'; return }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appRoute, localUrl, money, normalisePhone, PHONE_PATTERN, productName, quoteStatus, tone, words } from '../app/utils/format'
+import { appRoute, localUrl, money, normalisePhone, originOf, PHONE_PATTERN, productName, quoteStatus, tone, words } from '../app/utils/format'
 
 describe('money', () => {
   it('keeps cents only when there are any', () => {
@@ -31,6 +31,14 @@ describe('links and input', () => {
   })
   it('serves backend files through this origin', () => {
     expect(localUrl('http://127.0.0.1:8000/api/job-files/1/download/')).toBe('/api/job-files/1/download/')
+  })
+  it('points backend files at the API on static hosting', () => {
+    const api = originOf('https://api.printy.ke/api/')
+    expect(api).toBe('https://api.printy.ke')
+    expect(localUrl('http://internal:8000/api/job-files/1/download/', api)).toBe('https://api.printy.ke/api/job-files/1/download/')
+    expect(localUrl('/media/photos/a.jpg', api)).toBe('https://api.printy.ke/media/photos/a.jpg')
+    expect(localUrl('https://cdn.example.com/a.jpg', api)).toBe('https://cdn.example.com/a.jpg')
+    expect(originOf('')).toBe('')
   })
   it('accepts Kenyan numbers', () => {
     expect(normalisePhone('0712 345 678')).toBe('254712345678')

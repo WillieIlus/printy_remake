@@ -3,24 +3,13 @@
 Status on 23 December 2026, after testing against a local `printy_api` (commit `13a629a`).
 M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was printed to the console.
 
-## Backend (`printy_api`): apply the patch
+## Backend (`printy_api`)
 
-`backend-patches/printy_api-gaps.patch` is written against `13a629a` and is **not yet applied** to
-`printy_api`. From a checkout of that repository:
+The changes in `backend-patches/printy_api-gaps.patch` were applied to `printy_api` `main` in
+`1e47fa3`. Its CI PostgreSQL job was failing both before and after that commit.
 
-```bash
-git apply /path/to/backend-patches/printy_api-gaps.patch
-python -m pytest api/test_gap_closure.py
-```
-
-It covers walk-in job specs, manager replies, share links, opening a dispute, artwork after
-acceptance, declined request status, job titles and duplicate failure messages. There are no model
-changes or migrations. The full suite had the same 5 failures before and after the patch.
-
-Until it is applied, the manager reply, share link and dispute controls show the server's error.
-
-Decision made in the patch: a buyer can upload artwork after accepting a quote while payment is
-waiting on artwork. Uploading closes once the file is approved.
+A buyer can upload artwork after accepting a quote while payment is waiting on artwork. Uploading
+closes once the file is approved.
 
 ## Backend: still open
 
@@ -57,5 +46,6 @@ waiting on artwork. Uploading closes once the file is approved.
 
 ## Before deploying
 
-- Set `NUXT_API_BASE` to the API's address.
-- On the backend, set `FRONTEND_URL` to this site and add it to `CSRF_TRUSTED_ORIGINS`.
+- Follow the Deploy section in `README.md`.
+- Static hosting was tested on local HTTPS stand-in domains, not on the real host. After deploying,
+  check sign-in, a reload after 30 minutes, artwork upload and file download.
