@@ -497,7 +497,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
           'Verification data (managers and printers): the business and profile details you provide and the manual verification record. We do not currently collect a KRA PIN, ID document or stored M-Pesa credential in these profiles.',
           'Job data: specifications, artwork files, delivery details, job notes and production instructions, messages, job code, stage timestamps and times taken.',
           'Payment data: M-Pesa phone number, transaction reference, amount, status, result codes and the callback data we receive, and the consent record for saving a payment phone. We never see your M-Pesa PIN.',
-          'Saved choices: your calculator specification, guest session, pending draft, pending manager, printer queue and "verified managers" choice are saved in your browser.',
+          'Saved choices: an unsent quote request is kept in your browser until you send it or close the tab, and your active role is remembered.',
           'Details added by managers: name and phone (and email, if any) of clients a manager adds on their behalf.',
           'Technical data: IP address, browser user-agent, request logs, and the cookies and local storage in section 10. At the date of this Notice, we do not run a third-party analytics script.',
           'Communications: OTP messages, job updates and support conversations.',
@@ -629,7 +629,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       {
         kind: 'p',
         text:
-          'We use essential storage for sign-in, your active role, your language, and your saved manager choices. The sign-in cookies are __Host-printy-access, __Secure-printy-refresh, __Secure-printy-session, __Secure-printy-csrf and printy_active_role; the language cookie is printy-language. The browser storage keys are printy_calculator, printy_guest_session, printy_pending_draft, printy_pending_manager, printy.printer.queue.v1 and printy:verified-managers-choice. You can clear browser storage at any time, but parts of Printy may stop working.',
+          'We use essential storage for sign-in, your active role, and your unsent quote request. The sign-in cookies are __Host-printy-access, __Secure-printy-refresh, __Secure-printy-session and __Secure-printy-csrf. The browser storage keys are printy-quote-draft and printy-active-role. You can clear browser storage at any time, but parts of Printy may stop working.',
       },
     ],
   },
