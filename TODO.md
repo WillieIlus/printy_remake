@@ -25,6 +25,20 @@ M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was pri
    or product; the manager badge can say "Artwork approval" while the progress bar says "Production";
    a quote conversation can contain the same system message twice.
 
+8. **The chosen speed is not acted on.** The calculator sends it as
+   `request_details_snapshot.speed`; the backend stores it there, but `speed_snapshot` stays empty.
+9. **Recommended managers all show the same price per speed,** and `on_time_pct` is empty until a
+   manager has 10 completed jobs.
+
+## Calculator design (`/quote`)
+
+- [ ] Add the Aglet Sans files to `public/fonts/` and `url()` sources to
+      `app/assets/css/calculator-fonts.css`. Without them, only a locally installed copy is used.
+- [ ] Add the images the design files reference under `export/`; they were never supplied.
+- [ ] Compare side by side with `printy-calculator.html` and `recommended-manager-card.html`.
+      Option chips come from the backend's configuration, so they differ from the mockup's.
+- [ ] Show the chosen speed to the manager on their quote page.
+
 ## Frontend
 
 - [ ] Admin screens for reviewing, approving and retrying individual payouts

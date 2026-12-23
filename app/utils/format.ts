@@ -2,7 +2,7 @@ export function money(value: unknown, currency = 'KES') {
   if (value === null || value === undefined || value === '') return '—'
   const n = Number(value)
   if (Number.isNaN(n)) return String(value)
-  return `${currency || 'KES'} ${n.toLocaleString('en-KE', { maximumFractionDigits: 2 })}`
+  return `${currency || 'KES'} ${n.toLocaleString('en-KE', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`
 }
 
 export function dateTime(value?: string | null) {
