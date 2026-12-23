@@ -38,6 +38,7 @@ async function upload(file: File) {
               <ul class="mt-2 space-y-1 text-sm"><li v-for="f in asList(files.data.value)" :key="f.id"><a :href="localUrl(f.download_url)" class="text-action underline">{{ f.original_filename }}</a> <span class="text-xs text-muted">v{{ f.version }}</span></li></ul>
               <FileInput v-if="job.artwork_required || job.artwork_missing" class="mt-3" :busy="busy" @file="upload" />
             </section>
+            <DisputeForm :job-id="id" :disputed="job.dispute_open" @opened="tracked.reload" />
           </div>
         </div>
       </template>

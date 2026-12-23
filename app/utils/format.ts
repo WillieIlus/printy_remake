@@ -71,3 +71,9 @@ export function normalisePhone(value: string) {
 export function productName(value?: unknown) {
   return typeof value === 'string' && /^[a-z0-9_-]+$/i.test(value) ? words(value) : ''
 }
+
+/** A declined offer can leave the request "responded"; show what happened to the offer. */
+export function quoteStatus(q: any): { status: string; label: string } {
+  if (['rejected', 'declined'].includes(q?.latest_response?.status)) return { status: 'rejected', label: 'Declined' }
+  return { status: q?.status, label: q?.status_label }
+}

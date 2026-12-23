@@ -9,6 +9,8 @@ const extra = computed<any>(() => asList(responses.data.value).find(r => r.reque
 const conversation = computed<any[]>(() => q.value?.responses?.find((r: any) => r.id === response.value?.id)?.conversation || [])
 const open = computed(() => ['sent', 'revised', 'modified'].includes(response.value?.status))
 const beforeAccept = computed(() => !['accepted', 'closed', 'rejected', 'declined', 'cancelled', 'expired'].includes(q.value?.status))
+// The backend keeps uploads open after acceptance while payment is still waiting on artwork.
+const artworkDue = computed(() => response.value?.status === 'accepted' && !q.value?.artwork?.approved && extra.value?.payment?.status !== 'paid')
 const { busy, run } = useAction()
 const reason = ref('')
 const reply = ref('')
@@ -36,7 +38,7 @@ async function withManager() {
   <AppShell>
     <DataState :loading="quote.loading.value" :error="quote.error.value" @retry="reload">
       <template v-if="q">
-        <PageHeader back="/buyer/quotes" :kicker="q.code" :title="q.spec_summary?.[0]?.title || 'Print request'"><StatusBadge :status="response?.status === 'rejected' ? 'rejected' : q.status" :label="response?.status === 'rejected' ? 'Declined' : q.status_label" /></PageHeader>
+        <PageHeader back="/buyer/quotes" :kicker="q.code" :title="q.spec_summary?.[0]?.title || 'Print request'"><StatusBadge v-bind="quoteStatus(q)" /></PageHeader>
         <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
           <div class="space-y-5">
             <section class="app-surface p-5">
@@ -50,7 +52,7 @@ async function withManager() {
               <h2 class="font-bold text-ink">Artwork</h2>
               <p class="mt-2 text-sm text-muted">{{ q.artwork?.approved ? 'Artwork approved.' : q.artwork?.review?.note || q.artwork?.reference || (q.artwork?.state === 'missing' ? 'No file received yet.' : words(q.artwork?.review?.state || q.artwork?.state)) }}</p>
               <ul class="mt-2 text-sm"><li v-for="a in q.attachments" :key="a.id"><a :href="localUrl(a.file_url || a.download_url || a.file)" class="text-action underline">{{ a.name || a.original_filename || 'Attached file' }}</a></li></ul>
-              <div v-if="beforeAccept" class="mt-4 flex flex-wrap gap-2"><FileInput :busy="busy" @file="upload" /><button type="button" class="btn btn-quiet" :disabled="busy" @click="withManager">My manager already has it</button></div>
+              <div v-if="beforeAccept || artworkDue" class="mt-4 flex flex-wrap gap-2"><FileInput :busy="busy" @file="upload" /><button v-if="beforeAccept" type="button" class="btn btn-quiet" :disabled="busy" @click="withManager">My manager already has it</button></div>
             </section>
             <section v-if="conversation.length || open" class="app-surface p-5">
               <h2 class="font-bold text-ink">Conversation</h2>

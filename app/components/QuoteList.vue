@@ -7,8 +7,7 @@ const rows = computed(() => asList(data.value).slice(0, props.limit || 500).map(
   title: `${q.code || q.reference} · ${words(q.product || q.request_snapshot?.product_type) || 'Print request'}`,
   meta: [props.role === 'manager' ? q.customer_name : q.assigned_manager?.display_name || q.assigned_manager_name, q.next_step?.next_action?.label].filter(Boolean).join(' · '),
   amount: q.client_total || q.latest_response?.total ? money(q.client_total || q.latest_response?.total) : undefined,
-  status: q.status,
-  label: q.status_label,
+  ...quoteStatus(q),
   flag: q.needs_attention || q.next_step?.is_mine,
 })))
 </script>

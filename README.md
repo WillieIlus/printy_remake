@@ -12,6 +12,7 @@ Start `printy_api` (default `http://127.0.0.1:8000`), then:
 cp .env.example .env
 yarn install
 yarn dev
+yarn test       # unit tests
 ```
 
 For production, `yarn build` (includes type-checking) then

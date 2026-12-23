@@ -15,6 +15,10 @@ const prepared = ref<any>(null)
 const sent = ref<any>(null)
 const declineReason = ref('')
 const artworkNote = ref('')
+const reply = ref('')
+const share = ref<{ share_url: string; whatsapp_text: string } | null>(null)
+const toast = useToast()
+const shareable = computed(() => ['sent', 'revised', 'modified', 'accepted'].includes(response.value?.status))
 const reload = () => Promise.all([detail.reload(), card.reload()])
 
 async function findPrices() {
@@ -44,6 +48,16 @@ async function send() {
 }
 async function decline() {
   if (await run(() => api(`dashboard/partner/quotes/${id}/decline/`, { method: 'POST', body: { reason: declineReason.value } }), 'Request declined.')) reload()
+}
+async function sendReply() {
+  if (await run(() => api(`shop/responses/${response.value.id}/reply/`, { method: 'POST', body: { message: reply.value } }), 'Reply sent.')) { reply.value = ''; reload() }
+}
+async function createShare() {
+  share.value = await run(() => api(`quotes/${id}/share/`, { method: 'POST', body: {} })) || share.value
+}
+async function copyShare() {
+  try { await navigator.clipboard.writeText(share.value!.whatsapp_text); toast.show('Message copied.') }
+  catch { toast.show('Copying is blocked here. Select the text instead.', 'error') }
 }
 async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') {
   if (await run(() => api(`quote-requests/${id}/artwork/`, { method: 'POST', body: { action, note: artworkNote.value } }), 'Artwork decision saved.')) reload()
@@ -85,15 +99,17 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
               <h2 class="font-bold text-ink">Client has no account yet</h2>
               <p class="mt-2 break-all text-sm text-muted">Share this link so they can set a password: <NuxtLink :to="`/client-invite?token=${sent.client_invite_token || sent.claim_token}`" class="text-action underline">/client-invite?token={{ sent.client_invite_token || sent.claim_token }}</NuxtLink></p>
             </section>
-            <section v-if="response?.conversation?.length" class="app-surface p-5">
+            <section v-if="response?.conversation?.length || shareable" class="app-surface p-5">
               <h2 class="font-bold text-ink">Messages about this quote</h2>
+              <p v-if="!response.conversation?.length" class="mt-2 text-sm text-muted">No messages yet.</p>
               <ul class="mt-3 space-y-2"><li v-for="m in response.conversation" :key="m.id" class="rounded-lg bg-canvas p-3 text-sm"><p class="text-xs text-muted">{{ m.sender_name }} · {{ dateTime(m.created_at) }}</p><p class="mt-1 whitespace-pre-line">{{ m.message }}</p></li></ul>
+              <form class="mt-3 space-y-2" @submit.prevent="sendReply"><textarea v-model="reply" class="field" rows="2" aria-label="Reply to your client" placeholder="Reply to your client" required /><button class="btn btn-secondary" :disabled="busy">Send reply</button></form>
             </section>
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Artwork</h2>
               <p class="mt-2 text-sm text-muted">{{ q.artwork?.approved ? 'Approved.' : q.artwork?.reference || words(q.artwork?.review?.state || q.artwork?.state) }}</p>
               <ul class="mt-2 text-sm"><li v-for="a in q.attachments" :key="a.id"><a :href="localUrl(a.file_url || a.download_url || a.file)" class="text-action underline">{{ a.name || a.original_filename || 'Attached file' }}</a></li></ul>
-              <div v-if="!q.managed_job && !q.artwork?.approved" class="mt-3 space-y-2">
+              <div v-if="!q.artwork?.approved && (!q.managed_job || q.attachments?.length)" class="mt-3 space-y-2">
                 <input v-model="artworkNote" class="field" aria-label="Artwork note" placeholder="Note (needed when asking for changes)">
                 <div class="flex flex-wrap gap-2">
                   <button type="button" class="btn btn-secondary" :disabled="busy || !q.attachments?.length" @click="artwork('approve')">Approve file</button>
@@ -105,6 +121,15 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
           </div>
           <aside class="space-y-5">
             <ClientLink v-if="q.client_phone" :request-id="id" />
+            <section v-if="shareable" class="app-surface p-5">
+              <h2 class="font-bold text-ink">Share this quote</h2>
+              <button type="button" class="btn btn-secondary mt-3" :disabled="busy" @click="createShare">{{ share ? 'Create a new link' : 'Create share link' }}</button>
+              <template v-if="share">
+                <p class="mt-3 break-all text-sm"><a :href="share.share_url" target="_blank" rel="noopener" class="text-action underline">{{ share.share_url }}</a></p>
+                <textarea class="field mt-2 text-xs" rows="6" readonly aria-label="WhatsApp message" :value="share.whatsapp_text" />
+                <button type="button" class="btn btn-quiet mt-2" @click="copyShare">Copy message</button>
+              </template>
+            </section>
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Money</h2>
               <dl class="mt-3 space-y-1 text-sm">

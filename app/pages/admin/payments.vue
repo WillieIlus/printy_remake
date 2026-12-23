@@ -26,6 +26,7 @@ async function markPaid(g: any) {
 <template>
   <AppShell>
     <AdminList title="Payments" path="admin/payments/" :row="row" />
+    <PayoutReview />
     <section class="mt-5">
       <h2 class="font-bold text-ink">Payouts due</h2>
       <DataState :loading="run.loading.value" :error="run.error.value" :empty="!groups.length && !unprepared.length" empty-text="Nothing is due for payout. Money is released after the client confirms delivery." @retry="run.reload">
