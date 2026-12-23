@@ -24,13 +24,15 @@ export async function api<T = any>(path: string, options: Options = {}): Promise
     const csrf = csrfToken()
     if (csrf) headers['X-CSRFToken'] = csrf
     if (role.value) headers['X-Printy-Active-Role'] = role.value
-    return $fetch<T>(`/api/${path}`, { ...options, headers, credentials: 'include' }) as Promise<T>
+    const base = String(useRuntimeConfig().public?.apiBase || '/api').replace(/\/$/, '')
+    return $fetch<T>(`${base}/${path}`, { ...options, headers, credentials: 'include' }) as Promise<T>
   }
   try {
     return await run()
   } catch (error: any) {
     if (error?.response?.status !== 401 || path.startsWith('auth/') || import.meta.server) throw error
-    refreshing ??= $fetch('/api/auth/token/refresh/', {
+    const base = String(useRuntimeConfig().public?.apiBase || '/api').replace(/\/$/, '')
+    refreshing ??= $fetch(`${base}/auth/token/refresh/`, {
       method: 'POST', body: {}, credentials: 'include', headers: { 'X-CSRFToken': csrfToken(), ...access() },
     }).then(() => true, () => false).finally(() => { refreshing = null })
     if (await refreshing) return await run()

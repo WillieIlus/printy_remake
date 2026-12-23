@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ArrowRight } from 'lucide-vue-next'
-const { data, error } = await useAsyncData('products', () => $fetch<any>('/api/public/products/'))
+const productsState = useResource(() => api<any>('public/products/'))
+const data = computed(() => productsState.data.value)
+const error = computed(() => productsState.error.value)
 </script>
 <template>
   <PublicShell>

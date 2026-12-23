@@ -26,10 +26,18 @@ export function tone(status?: string | null) {
   return 'status-neutral'
 }
 
-/** Backend file links are absolute to the API host; serve them through this origin instead. */
+/** Backend file links are absolute to the API host.
+ *  In dev (relative API base) they are served through this origin's proxy;
+ *  in a static build (absolute API base) they stay on the API host. */
 export function localUrl(url?: string | null) {
   if (!url) return ''
-  return url.replace(/^https?:\/\/[^/]+(?=\/(api|media)\/)/, '')
+  const apiBase = (typeof useRuntimeConfig === 'function' ? String((useRuntimeConfig() as any)?.public?.apiBase || '') : '') || '/api'
+  if (/^https?:\/\//.test(url)) {
+    if (apiBase.startsWith('/')) return url.replace(/^https?:\/\/[^/]+(?=\/(api|media)\/)/, '')
+    return url
+  }
+  if (apiBase.startsWith('http') && url.startsWith('/')) return `${apiBase.replace(/\/$/, '')}${url}`
+  return url
 }
 
 /** Maps the backend's deep links (/app/...) onto this app's routes. */

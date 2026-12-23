@@ -9,8 +9,8 @@
 # or create a new app from this spec in the DO dashboard.
 name: printy-web
 region: fra
-services:
-  - name: web
+static_sites:
+  - name: printy-web
     github:
       repo: WillieIlus/printy_remake
       branch: main
@@ -18,20 +18,15 @@ services:
     source_dir: /
     environment_slug: node-js
     build_command: yarn install --frozen-lockfile && yarn build
-    run_command: node .output/server/index.mjs
-    http_port: 3000
-    instance_count: 1
-    instance_size_slug: basic-xxs
+    output_dir: .output/public
+    catchall_document: 200.html
     envs:
-      - key: NUXT_API_BASE
-        value: https://api.printy.ke
-        scope: RUN_TIME
+      - key: NUXT_PUBLIC_API_BASE
+        value: https://api.printy.ke/api
+        scope: BUILD_TIME
       - key: NUXT_PARTITIONED_COOKIES
         value: "false"
-        scope: RUN_TIME
-      - key: NODE_ENV
-        value: production
-        scope: RUN_TIME
+        scope: BUILD_TIME
 domains:
   - domain: printy.ke
     type: PRIMARY
