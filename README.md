@@ -13,6 +13,7 @@ cp .env.example .env
 yarn install
 yarn dev
 yarn test       # unit tests
+yarn test:e2e   # Playwright smoke tests against a running site
 ```
 
 ## Deploy
@@ -22,15 +23,15 @@ yarn test       # unit tests
 The browser calls `printy_api` directly; no Node process runs.
 
 ```bash
-NUXT_PUBLIC_API_BASE_URL=https://api.printy.ke yarn generate
+NUXT_PUBLIC_API_BASE=https://api.printy.ke/api yarn build
 ```
 
 | Host setting | Value |
 | --- | --- |
-| Build command | `yarn generate` |
+| Build command | `yarn build` |
 | Publish directory | `.output/public` |
 | Catch-all document | `200.html` (needed for links such as `/share/…` and `/buyer/jobs/1`) |
-| Build variable | `NUXT_PUBLIC_API_BASE_URL` (a trailing `/api` is accepted) |
+| Build variable | `NUXT_PUBLIC_API_BASE` (with or without the trailing `/api`) |
 
 The address is fixed at build time, so rebuild after changing it.
 
@@ -43,7 +44,7 @@ domain (both default to `.printy.ke`).
 
 ### Node server
 
-`yarn build`, then `node .output/server/index.mjs`. Leave `NUXT_PUBLIC_API_BASE_URL` empty: the
+`yarn build:server`, then `node .output/server/index.mjs`. Leave `NUXT_PUBLIC_API_BASE` empty: the
 browser only talks to this app, and `server/routes/api` and `server/routes/media` forward to Django.
 Set `FRONTEND_URL` on the backend and add that origin to `CSRF_TRUSTED_ORIGINS`.
 
@@ -51,7 +52,7 @@ Set `FRONTEND_URL` on the backend and add that origin to `CSRF_TRUSTED_ORIGINS`.
 
 | Variable | Purpose |
 | --- | --- |
-| `NUXT_PUBLIC_API_BASE_URL` | Static builds only: the API address the browser calls. |
+| `NUXT_PUBLIC_API_BASE` | Static builds only: the API address the browser calls. |
 | `NUXT_API_BASE` | Node server and `yarn dev`: where the proxy forwards to. |
 | `NUXT_PARTITIONED_COOKIES` | `true` only when the proxied app is embedded in a cross-site iframe. |
 

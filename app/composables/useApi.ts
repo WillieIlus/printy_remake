@@ -17,7 +17,7 @@ let refreshing: Promise<boolean> | null = null
 
 /** Where the browser reaches printy_api. Empty means this origin (the proxy). */
 export function apiOrigin() {
-  return originOf(useRuntimeConfig().public.apiBaseUrl as string)
+  return originOf(useRuntimeConfig().public.apiBase as string)
 }
 
 export function fileUrl(url?: string | null) {

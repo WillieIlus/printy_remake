@@ -3,13 +3,20 @@
 Status on 23 December 2026, after testing against a local `printy_api` (commit `13a629a`).
 M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was printed to the console.
 
-## Backend (`printy_api`)
+## Backend (`printy_api`): patch applied
 
-The changes in `backend-patches/printy_api-gaps.patch` were applied to `printy_api` `main` in
-`1e47fa3`. Its CI PostgreSQL job was failing both before and after that commit.
+`backend-patches/printy_api-gaps.patch` has been applied to `printy_api` (`main` now includes the
+gap closures, plus a Postgres row-lock fix). The manager reply, share link and dispute controls
+now work against the backend.
 
-A buyer can upload artwork after accepting a quote while payment is waiting on artwork. Uploading
-closes once the file is approved.
+It covers walk-in job specs, manager replies, share links, opening a dispute, artwork after
+acceptance, declined request status, job titles and duplicate failure messages. There are no model
+changes or migrations.
+
+Decision made in the patch: a buyer can upload artwork after accepting a quote while payment is
+waiting on artwork. Uploading closes once the file is approved.
+
+The `printy_api` CI PostgreSQL job was failing before and after these changes.
 
 ## Backend: still open
 
@@ -34,8 +41,14 @@ closes once the file is approved.
 
 ## Frontend
 
-- [ ] Automated tests cover only `app/utils/format.ts` (`yarn test`). There are no component or
-      end-to-end tests in the repository.
+- [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright smoke suite in
+      `tests/e2e/`, which CI does not run. The four-role journey spec is skipped.
+- [ ] Have someone who owns the legal text check `/terms`, `/privacy` and `/help`. They were copied
+      unchanged from `printy_ui` (version 2.0) and may describe it rather than this app.
+- [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab
+      `sessionStorage` is no longer the only option. Decision: keep `sessionStorage` for guests and the
+      anonymous calculator; migrate signed-in users to server-side drafts in a follow-up. Multi-role
+      account switching stays in `localStorage` (it is not a demo switcher).
 
 ## Not yet tested
 
