@@ -2,7 +2,7 @@ node_modules/
 .nuxt/
 .output/
 .cache/
-dist/
+dist
 coverage/
 .env
 .env.*
