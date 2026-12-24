@@ -20,7 +20,7 @@ async function changePassword() {
 </script>
 <template>
   <div>
-    <PageHeader title="Settings" subtitle="Your account details and password." />
+    <PageHeader title="Settings" subtitle="Your account details, phone number and password." />
     <div class="grid items-start gap-5 lg:grid-cols-2">
       <section class="app-surface p-5">
         <h2 class="font-bold text-ink">Account</h2>
@@ -34,7 +34,7 @@ async function changePassword() {
         <dl class="mt-4 space-y-3 text-sm">
           <div><dt class="mini-label">Name</dt><dd class="text-ink">{{ auth.user.value?.name || '—' }}</dd></div>
           <div><dt class="mini-label">Email</dt><dd class="break-all text-ink">{{ auth.user.value?.email }} · {{ auth.user.value?.is_email_verified ? 'verified' : 'not verified' }}</dd></div>
-          <div><dt class="mini-label">Phone</dt><dd class="text-ink">{{ auth.user.value?.phone || '—' }}</dd></div>
+          <PhoneNumber />
         </dl>
       </section>
       <form class="app-surface space-y-3 p-5" @submit.prevent="changePassword">

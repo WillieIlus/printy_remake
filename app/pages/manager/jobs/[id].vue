@@ -32,6 +32,7 @@ async function upload(file: File) {
 }
 // Sending the parcel off needs a code, so it has its own form instead of the plain next-step button.
 const sentCode = computed(() => job.value?.delivery?.handover_code || '')
+const badge = computed(() => jobStage({ ticket: job.value?.ticket, handover_code: sentCode.value, current_stage_key: row.value?.status || job.value?.stage?.key }))
 const canDispatch = computed(() => !sentCode.value && (row.value?.status === 'ready' || ['coordinate_delivery', 'mark_dispatched'].includes(next.value?.code)))
 async function dispatch(handover_code: string) {
   if (await run(() => api(`managed-jobs/${id}/delivery/mark-delivered/`, { method: 'POST', body: { handover_code } }), 'Marked dispatched. Send the code with the parcel.')) reload()
@@ -42,7 +43,7 @@ useJobNews(id, reload)
   <AppShell>
     <DataState :loading="card.loading.value" :error="card.error.value" @retry="reload">
       <template v-if="job">
-        <PageHeader back="/manager/jobs" :kicker="job.code" :title="row ? `${words(row.product_label)} for ${row.client_name}` : 'Managed job'" :subtitle="job.owner?.label"><StatusBadge :status="row?.status || job.stage?.key" :label="job.stage?.label" /></PageHeader>
+        <PageHeader back="/manager/jobs" :kicker="job.code" :title="row ? `${words(row.product_label)} for ${row.client_name}` : 'Managed job'" :subtitle="job.owner?.label"><StatusBadge v-bind="badge" /></PageHeader>
         <section class="app-surface p-5"><StageList :stages="job.ticket?.stages || job.workflow?.stages || []" /></section>
         <div class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
           <div class="space-y-5">

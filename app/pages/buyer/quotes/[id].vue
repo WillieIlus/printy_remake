@@ -98,6 +98,7 @@ async function withManager() {
               <h2 class="font-bold text-ink">Quote</h2>
               <template v-if="['cancelled', 'rejected'].includes(quoteStatus(q).status) && response?.status !== 'rejected'">
                 <p class="mt-2 text-sm text-ink">{{ quoteStatus(q).status === 'cancelled' ? 'You withdrew this request.' : 'Your manager could not take this request.' }}</p>
+                <p v-if="q.decline_reason" class="mt-2 whitespace-pre-line text-sm text-muted">Reason: {{ q.decline_reason }}</p>
                 <NuxtLink to="/quote" class="btn btn-secondary mt-3">Start a new request</NuxtLink>
               </template>
               <p v-else-if="!response" class="mt-2 text-sm text-muted">Your manager is preparing the price.</p>

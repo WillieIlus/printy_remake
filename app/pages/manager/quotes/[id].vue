@@ -117,8 +117,9 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
                 <button class="btn btn-primary" :disabled="busy || !shopId">Prepare quote</button>
               </form>
               <dl v-if="prepared" class="mt-4 space-y-1 rounded-lg bg-canvas p-4 text-sm">
-                <div class="flex justify-between"><dt>Printer total</dt><dd>{{ money(prepared.printer_total) }}</dd></div>
-                <div class="flex justify-between"><dt>Your markup</dt><dd>{{ money(prepared.markup_amount) }}</dd></div>
+                <!-- Older versions of printy_api send only the cost and the markup, not what each side is paid. -->
+                <div class="flex justify-between"><dt>{{ prepared.printer_payout ? 'Printer gets' : 'Printer total' }}</dt><dd>{{ money(prepared.printer_payout ?? prepared.printer_total) }}</dd></div>
+                <div class="flex justify-between"><dt>{{ prepared.manager_payout ? 'You get' : 'Your markup' }}</dt><dd>{{ money(prepared.manager_payout ?? prepared.markup_amount) }}</dd></div>
                 <div class="flex justify-between"><dt>Printy fee</dt><dd>{{ money(prepared.printy_fee) }}</dd></div>
                 <div class="flex justify-between font-bold text-ink"><dt>Client pays</dt><dd>{{ money(prepared.manager_total_to_client) }}</dd></div>
                 <fieldset v-if="speeds.length > 1" class="space-y-2 pt-3">
@@ -169,8 +170,15 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
               <h2 class="font-bold text-ink">Money</h2>
               <dl class="mt-3 space-y-1 text-sm">
                 <div class="flex justify-between"><dt class="text-muted">Client total</dt><dd class="font-bold text-ink">{{ money(q.client_total) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-muted">Production</dt><dd>{{ money(q.production_cost) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-muted">Your margin</dt><dd>{{ money(q.manager_margin ?? q.gross_margin) }}</dd></div>
+                <template v-if="q.printer_payout">
+                  <div class="flex justify-between"><dt class="text-muted">Printer gets</dt><dd>{{ money(q.printer_payout) }}</dd></div>
+                  <div class="flex justify-between"><dt class="text-muted">Printy fee</dt><dd>{{ money(q.printy_fee) }}</dd></div>
+                  <div class="flex justify-between"><dt class="text-muted">You get</dt><dd class="font-bold text-ink">{{ money(q.manager_payout) }}</dd></div>
+                </template>
+                <template v-else>
+                  <div class="flex justify-between"><dt class="text-muted">Production</dt><dd>{{ money(q.production_cost) }}</dd></div>
+                  <div class="flex justify-between"><dt class="text-muted">Your margin</dt><dd>{{ money(q.manager_margin ?? q.gross_margin) }}</dd></div>
+                </template>
               </dl>
               <NuxtLink v-if="q.managed_job" :to="`/manager/jobs/${q.managed_job.id}`" class="btn btn-primary mt-4 w-full">Open job</NuxtLink>
             </section>

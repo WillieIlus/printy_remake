@@ -1,47 +1,25 @@
 # Remaining work
 
-Status on 24 December 2026, after testing against a local `printy_api` (commit `58ae88d` plus the patch below).
-M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was printed to the console.
+Status on 24 December 2026, after testing against a local `printy_api` on Redis and PostgreSQL.
+M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was written to files.
 
-## Backend (`printy_api`): patch waiting to be applied
+## Backend (`printy_api`)
 
-`backend-patches/printy_api-chat-and-delivery.patch` applies to `printy_api` commit `58ae88d` (`git apply`).
-No model changes or migrations. This app also works without it, but then has no photos, online dots,
-real names in chats, speed choice, new quantity, or problem actions.
+The chat, handover, job-problem and pricing work, and the points that were open here (what each side is
+paid, confirming a phone number, artwork the manager already holds, the reason for declining, emails),
+are in `printy_api`. This app also works with an older `printy_api`, without those parts.
+A merge does not deploy it: run `scripts/deploy.sh` on the server. `REDIS_URL` must be set there.
 
-New: `me/contacts/` (who a chat is with, photo, online, unread), `managed-jobs/<id>/problem/` (solve an
-issue, print again, delivery failed, deliver again), and `quantity` when a manager prices a request again.
+By design, not a fault: every recommended manager shows the same price for the same job, and
+`on_time_pct` stays empty until a manager has 10 completed jobs.
 
-Fixed:
+Still open:
 
-- A client's order page gave "not found" 24 hours after dispatch, before they could type the handover code.
-- Withdrawing a request crashed. It was cancelled, but the client saw an error and the manager heard nothing.
-- A withdrawn or declined request stayed "Pending" for the manager and could still be priced.
-- Pricing a quote again after a "Faster" one charged the client too little.
-- A client's replies, declines and acceptances went to the print shop, with the client's full price.
-- Messages disappeared from a quote when it was priced again.
-- A dispute did not stop the job: the printer could go on, which also wiped the "disputed" status.
-- Accepting a quote whose price had changed crashed. The page now shows the old and new price and
-  confirms the change (this part also works without the patch). A client without an account sees the
-  price, and any change, after the SMS code (this needs the patch).
-- Job titles ended in "none", and the client's history named the printer as their manager.
-
-`backend-patches/printy_api-gaps.patch` was applied earlier and is part of `printy_api` `main`.
-
-## Backend: still open
-
-1. **Recommended managers all show the same price per speed,** and `on_time_pct` is empty until a
-   manager has 10 completed jobs.
-2. **The manager sees different production amounts for one job.** The gap is the shop uplift
-   (`pricing/services/manager_money.py`).
-3. **Manager job page: the badge can say "Artwork approval" while the progress bar says
-   "Production".** The two come from different backend projections.
-4. **No endpoint lets a signed-in user verify their phone number.** Numbers are only verified when a
-   client accepts an invite. Unverified numbers block M-Pesa payouts, so no screen was built.
-5. **"I already hold the file" stalls after payment** until somebody uploads the artwork.
-6. **The printer approves their own quality check.** The manager can now send the work back afterwards.
-7. **The client is not shown why a manager declined their request.** The reason is stored.
-8. **No emails** about payment, dispatch or delivery. These are in-app notifications only.
+1. **The printer approves their own quality check.** The manager is told, and can send the work back.
+   If the manager should approve it first, as in the prototype, that is a new step to build.
+2. **Reminders after 12 and 24 hours are not sent.** Nothing runs `notify_stage_owners` and
+   `process_email_outbox`. The second sends *everything* still waiting, including old mails, so clear
+   the old `EmailOutbox` rows before scheduling it. Emails at each event do not depend on it.
 
 ## Calculator design (`/quote`)
 
@@ -54,7 +32,7 @@ Fixed:
 ## Frontend
 
 - [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright suite in
-      `tests/e2e/` (page loads, list rows opening their record, chat, handover code and problem actions), which CI does not run. The four-role journey spec is skipped.
+      `tests/e2e/` (page loads, list rows opening their record, chat, handover code, problem actions, phone number and money), which CI does not run. The four-role journey spec is skipped.
 - [ ] Have someone who owns the legal text check `/terms`, `/privacy` and `/help`. They were copied
       unchanged from `printy_ui` (version 2.0) and may describe it rather than this app.
 - [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab
@@ -64,7 +42,7 @@ Fixed:
 
 ## Not yet tested
 
-- [ ] Sending a payout through M-Pesa B2C (blocked locally: no verified phone numbers).
+- [ ] Sending a payout through M-Pesa B2C (`AUTO_PAYOUTS_ENABLED` is off).
 - [ ] Refund and release outcomes of a dispute (only "Dismiss" was exercised).
 - [ ] Real M-Pesa, SMS and email delivery.
 - [ ] A production deployment (HTTPS, real domain, cookie and CSRF settings).

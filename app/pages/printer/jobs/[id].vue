@@ -71,7 +71,7 @@ const spec = computed(() => Object.entries(a.value?.canonical?.spec_summary || {
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Production files</h2>
               <ul class="mt-2 space-y-1 text-sm"><li v-for="f in asList(files.data.value)" :key="f.id"><a :href="fileUrl(f.download_url)" class="text-action underline">{{ f.original_filename }}</a></li></ul>
-              <p v-if="!asList(files.data.value).length" class="mt-2 text-sm text-muted">No files yet.</p>
+              <p v-if="!asList(files.data.value).length" class="mt-2 text-sm text-muted">{{ a.printer_action?.stage_key === 'artwork_check' ? 'No file here: your print manager has the artwork and gives it to you. Confirm the step under Production once you have it.' : 'No files yet.' }}</p>
             </section>
           </aside>
         </div>
