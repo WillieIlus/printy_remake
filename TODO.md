@@ -41,8 +41,8 @@ The `printy_api` CI PostgreSQL job was failing before and after these changes.
 
 ## Frontend
 
-- [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright smoke suite in
-      `tests/e2e/`, which CI does not run. The four-role journey spec is skipped.
+- [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright suite in
+      `tests/e2e/` (page loads, and list rows opening their record), which CI does not run. The four-role journey spec is skipped.
 - [ ] Have someone who owns the legal text check `/terms`, `/privacy` and `/help`. They were copied
       unchanged from `printy_ui` (version 2.0) and may describe it rather than this app.
 - [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab
