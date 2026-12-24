@@ -17,9 +17,13 @@ const reload = () => Promise.all([assignment.reload(), card.reload()])
 async function dispatch(handover_code: string) {
   if (await run(() => api(`managed-jobs/${id}/delivery/mark-delivered/`, { method: 'POST', body: { handover_code } }), 'Marked dispatched. Send the code with the parcel.')) reload()
 }
+// The same stages as the client and the manager see. The shop's own steps only fill in when the card is missing.
+const stages = computed<any[]>(() => card.data.value?.ticket?.stages?.length ? card.data.value.ticket.stages : a.value.production_timeline_steps.map((s: any) => ({ ...s, state: s.state === 'completed' ? 'done' : s.state })))
 const sentCode = computed(() => card.data.value?.delivery?.handover_code || '')
 const disputed = computed(() => a.value?.managed_job_status === 'disputed')
 const received = computed(() => ['completed', 'closed'].includes(a.value?.managed_job_status))
+// Finished, and nothing is wrong that has to be solved first.
+const checking = computed(() => waitsForCheck(a.value) && card.data.value?.problem?.kind !== 'production')
 useJobNews(id, reload)
 // Only offer an advance step when the server says there is one.
 const advanceLabel = computed(() => {
@@ -35,14 +39,15 @@ const spec = computed(() => Object.entries(a.value?.canonical?.spec_summary || {
     <DataState :loading="assignment.loading.value" :error="assignment.error.value" :empty="!a" empty-text="This job is not assigned to your shop." @retry="assignment.reload">
       <template v-if="a">
         <PageHeader back="/printer/jobs" :kicker="a.quote_request_reference" :title="[productName(a.canonical?.spec_summary?.product_type) || 'Print job', a.canonical?.quantity && `${a.canonical.quantity} units`].filter(Boolean).join(' · ')" :subtitle="`${a.shop_name} · ${a.assignment_reference}`"><StatusBadge v-bind="printerStage(a)" /></PageHeader>
-        <section class="app-surface p-5"><StageList :stages="a.production_timeline_steps.map((s: any) => ({ ...s, state: s.state === 'completed' ? 'done' : s.state }))" /></section>
+        <section class="app-surface p-5"><StageList :stages="stages" /></section>
         <div class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
           <div class="space-y-5">
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Production</h2>
-              <JobProblem class="mt-3" :job-id="id" role="printer" :problem="card.data.value?.problem" />
+              <JobProblem v-if="!checking" class="mt-3" :job-id="id" role="printer" :problem="card.data.value?.problem" />
               <p v-if="disputed" class="mt-3 text-sm text-ink" role="status">A dispute is open on this job. Stop here until Printy has looked at it. Payouts are on hold.</p>
-              <div v-else class="mt-3 flex flex-wrap gap-2">
+              <p v-else-if="checking" class="mt-3 text-sm text-ink" role="status">Finished. Your print manager checks the work now, and you get a message when it can be sent.</p>
+              <div v-if="!disputed" class="mt-3 flex flex-wrap gap-2 empty:hidden">
                 <template v-if="allowed.includes('accept')">
                   <button type="button" class="btn btn-primary" :disabled="busy" @click="act('accept', 'Job accepted.')">Accept job</button>
                   <button type="button" class="btn btn-danger" :disabled="busy" @click="act('reject', 'Job rejected.')">Reject</button>
