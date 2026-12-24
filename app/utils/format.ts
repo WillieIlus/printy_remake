@@ -21,7 +21,7 @@ export function tone(status?: string | null) {
   const s = String(status || '').toLowerCase()
   if (/(complet|paid|deliver|accept|confirm|approv|releas|verified|done|ready)/.test(s)) return 'status-green'
   if (/(reject|declin|cancel|fail|disput|issue|expired|overdue)/.test(s)) return 'status-red'
-  if (/(pending|awaiting|review|unpaid|draft|hold)/.test(s)) return 'status-amber'
+  if (/(pending|awaiting|review|unpaid|draft|hold|qc)/.test(s)) return 'status-amber'
   if (/(production|print|finish|progress|sent|assign|dispatch|active|quot)/.test(s)) return 'status-blue'
   return 'status-neutral'
 }
@@ -138,6 +138,13 @@ export function jobStage(job: any): { status: string; label: string } {
   return now ? { status: now.key, label: now.label } : { status: job?.current_stage_key, label: job?.current_stage }
 }
 
+/** The printer has finished and the manager still has to approve the work. */
+export const waitsForCheck = (assignment: any): boolean =>
+  assignment?.status === 'finishing' && assignment.printer_action?.stage_key === 'quality_check' && assignment.printer_action.action === 'none'
+
 /** The printer's badge. The assignment stays "Ready" until the client has the parcel, so dispatch comes from the job. */
-export const printerStage = (assignment: any): { status: string; label?: string } =>
-  (assignment?.managed_job_status === 'delivered' ? { status: 'dispatched', label: 'Dispatched' } : { status: assignment?.status, label: assignment?.production_stage_label })
+export function printerStage(assignment: any): { status: string; label?: string } {
+  if (assignment?.managed_job_status === 'delivered') return { status: 'dispatched', label: 'Dispatched' }
+  if (waitsForCheck(assignment)) return { status: 'qc', label: 'Quality check' }
+  return { status: assignment?.status, label: assignment?.production_stage_label }
+}

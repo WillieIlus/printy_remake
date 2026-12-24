@@ -13,6 +13,8 @@ const { busy, run } = useAction()
 const shopId = ref<number | null>(null)
 const note = ref('')
 const reload = () => Promise.all([card.reload(), list.reload(), files.reload()])
+// Approving or sending back the finished work is one decision, so it has its own form.
+const checking = computed(() => next.value?.code === 'pass_qc' && next.value.actor === 'manager' && job.value?.problem?.kind !== 'production')
 const needsShop = computed(() => ['dispatch_job', 'reassign_job'].includes(next.value?.code))
 // Preselect the shop the job was priced on, when the server names one.
 watch([shops.data, row], ([list, job]) => { if (list && job) shopId.value ??= job.assigned_shop_id ?? list[0]?.id ?? null })
@@ -49,8 +51,8 @@ useJobNews(id, reload)
           <div class="space-y-5">
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Next step</h2>
-              <p v-if="!job.problem" class="mt-1 text-sm text-muted">{{ next?.label }}</p>
-              <form v-if="next && next.code !== 'none' && next.actor === 'manager' && next.code !== 'upload_artwork' && !canDispatch" class="mt-3 space-y-3" @submit.prevent="act">
+              <p v-if="!job.problem && !checking" class="mt-1 text-sm text-muted">{{ next?.label }}</p>
+              <form v-if="next && next.code !== 'none' && next.actor === 'manager' && !['upload_artwork', 'pass_qc'].includes(next.code) && !canDispatch" class="mt-3 space-y-3" @submit.prevent="act">
                 <div v-if="needsShop">
                   <label class="label" for="shop">Production shop</label>
                   <select id="shop" v-model="shopId" class="field" required><option v-for="s in shops.data.value || []" :key="s.id" :value="s.id">{{ s.name }} · {{ s.city }}</option></select>
@@ -65,7 +67,8 @@ useJobNews(id, reload)
               </div>
               <HandoverCode v-if="sentCode" class="mt-3" :code="sentCode" :received="['completed', 'closed'].includes(row?.status)" />
               <HandoverForm v-else-if="canDispatch" class="mt-3" :busy="busy" @dispatch="dispatch" />
-              <JobProblem class="mt-4" :job-id="id" role="manager" :problem="job.problem" :status="row?.status" @done="reload" />
+              <QualityCheck v-if="checking" class="mt-3" :job-id="id" :sent-back="job.problem?.note" @done="reload" />
+              <JobProblem v-else class="mt-4" :job-id="id" role="manager" :problem="job.problem" :status="row?.status" @done="reload" />
             </section>
             <JobMessages :job-id="id" role="manager" :names="{ client: row?.client_name, printer: row?.assigned_shop_name }" />
           </div>

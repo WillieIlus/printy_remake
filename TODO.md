@@ -5,7 +5,10 @@ M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was wri
 
 ## Backend (`printy_api`): patch waiting to be applied
 
-`backend-patches/printy_api-chat-delivery-and-open-points.patch` holds two commits on top of `printy_api`
+The server still runs `58ae88d`, so none of this is live. A deploy that says "No pending migrations" ran
+without the patch.
+
+`backend-patches/printy_api-chat-delivery-and-open-points.patch` holds four commits on top of `printy_api`
 `main` (`58ae88d`). In a clone of `printy_api`, with the path to this file:
 
 ```sh
@@ -14,23 +17,35 @@ git am /path/to/printy_api-chat-delivery-and-open-points.patch
 git push origin main
 ```
 
-Then on the server, in the `printy_api` folder: `git pull --ff-only && scripts/deploy.sh`. It runs one small
-migration (`clients/0002`). `REDIS_URL` must be set; the script installs a local Redis when it is missing
-and stops before the restart when Redis does not answer.
+Then on the server, in the `printy_api` folder: `git pull --ff-only && scripts/deploy.sh`. It
+
+- runs one small migration (`clients/0002`),
+- needs `REDIS_URL`, installs a local Redis when it is missing, and stops before the restart when Redis
+  does not answer,
+- installs `printy-reminders.timer` with `sudo`. If that fails it prints a warning and goes on. The
+  commands to do it by hand are in `docs/DEPLOY_NOTES.md`, section 6. Check with
+  `systemctl list-timers printy-reminders.timer`.
 
 This app also works without the patch. Until it is deployed there are no photos, online dots, speed choice,
-problem actions, phone confirmation, decline reason, payout figures or event emails.
+problem actions, phone confirmation, decline reason, payout figures, event emails or reminders, and the
+printer still passes the quality check.
+
+How it works with the patch:
+
+- **Quality check.** When the printer has finished, the manager approves the work or sends it back with a
+  note. Nothing can be dispatched before the approval. A job without a manager keeps the old rule. Orders
+  that already passed the old check go on as they are.
+- **Reminders.** After 12 hours whoever has to act gets one email, after 24 hours the manager too. Only in
+  working hours, and a printer only once the planned production time is over. `docs/EMAIL_DELIVERY.md` in
+  `printy_api` has the rules.
 
 By design, not a fault: every recommended manager shows the same price for the same job, and
 `on_time_pct` stays empty until a manager has 10 completed jobs.
 
 Still open:
 
-1. **The printer approves their own quality check.** The manager is told, and can send the work back.
-   If the manager should approve it first, as in the prototype, that is a new step to build.
-2. **Reminders after 12 and 24 hours are not sent.** Nothing runs `notify_stage_owners` and
-   `process_email_outbox`. The second sends *everything* still waiting, including old mails, so clear
-   the old `EmailOutbox` rows before scheduling it. Emails at each event do not depend on it.
+1. **The manager cannot see the finished work on the page.** The check assumes that they look at it in the
+   shop. The backend can store proof files, but this app has no place where a printer adds a photo.
 
 ## Calculator design (`/quote`)
 
@@ -43,7 +58,7 @@ Still open:
 ## Frontend
 
 - [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright suite in
-      `tests/e2e/` (page loads, list rows opening their record, chat, handover code, problem actions, phone number and money), which CI does not run. The four-role journey spec is skipped.
+      `tests/e2e/` (page loads, list rows opening their record, chat, handover code, problem actions, quality check, phone number and money), which CI does not run. The four-role journey spec is skipped.
 - [ ] Have someone who owns the legal text check `/terms`, `/privacy` and `/help`. They were copied
       unchanged from `printy_ui` (version 2.0) and may describe it rather than this app.
 - [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab
@@ -56,6 +71,7 @@ Still open:
 - [ ] Sending a payout through M-Pesa B2C (`AUTO_PAYOUTS_ENABLED` is off).
 - [ ] Refund and release outcomes of a dispute (only "Dismiss" was exercised).
 - [ ] Real M-Pesa, SMS and email delivery.
+- [ ] The reminder timer on a real server. The commands and the install step were tested on their own.
 - [ ] A production deployment (HTTPS, real domain, cookie and CSRF settings).
 
 ## Before deploying

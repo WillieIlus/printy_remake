@@ -100,4 +100,10 @@ describe('stage badges', () => {
     expect(printerStage({ status: 'ready', managed_job_status: 'delivered' }).label).toBe('Dispatched')
     expect(printerStage({ status: 'ready', production_stage_label: 'Ready' }).label).toBe('Ready')
   })
+  it('shows the quality check while the manager decides, not while the printer can still act', () => {
+    const job = (action: string) => ({ status: 'finishing', production_stage_label: 'Finishing', printer_action: { stage_key: 'quality_check', action } })
+    expect(printerStage(job('none'))).toEqual({ status: 'qc', label: 'Quality check' })
+    expect(printerStage(job('completed')).label).toBe('Finishing')
+    expect(tone('qc')).toBe('status-amber')
+  })
 })
