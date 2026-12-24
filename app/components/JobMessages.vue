@@ -1,37 +1,34 @@
 <script setup lang="ts">
-const props = defineProps<{ jobId: string | number }>()
-const { data, error, loading, reload } = useResource(() => api(`managed-jobs/${props.jobId}/messages/`))
-const body = ref('')
+import type { UiRole } from '~/composables/useAuth'
+import type { Chat } from '~/composables/useChats'
+
+// The chat on a job page. A manager sees two: one with the client, one with the printer.
+const props = defineProps<{ jobId: number; role: UiRole; names?: Record<string, string | undefined> }>()
+const { changed, contacts } = useLive()
+const bundle = useResource(() => api(`managed-jobs/${props.jobId}/messages/`))
+const chats = ref<Chat[]>([])
+watch(() => [bundle.data.value, props.names], () => { chats.value = jobChats(props.role, props.jobId, bundle.data.value, props.names) })
 const audience = ref('')
+const chat = computed(() => chats.value.find(c => c.audience === audience.value) || chats.value[0])
 const { busy, run } = useAction()
-const audiences = computed<any[]>(() => (data.value?.audiences || []).filter((a: any) => a.can_reply))
-watch(audiences, list => { if (!audience.value) audience.value = list[0]?.key || '' })
-const messages = computed<any[]>(() => (data.value?.stages || [])
-  .flatMap((s: any) => s.messages.map((m: any) => ({ ...m, stageLabel: s.label })))
-  .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at))))
-async function send() {
-  if (!body.value.trim()) return
-  const result = await run(() => api(`managed-jobs/${props.jobId}/messages/`, { method: 'POST', body: { body: body.value.trim(), audience: audience.value } }))
-  if (result) { data.value = result; body.value = '' }
+onMounted(loadContacts)
+watch(changed, news => { if (news.some(n => n.managed_job_id === props.jobId)) { bundle.reload(); loadContacts() } })
+watch(chat, c => { if (c && props.role !== 'admin') markChatRead(c) })
+async function send(body: string, done: () => void) {
+  const result = await run(() => sendChat(props.role, chat.value!, body))
+  if (result) { bundle.data.value = result; done() }
 }
 </script>
 <template>
-  <section class="app-surface p-5">
-    <h2 class="font-bold text-ink">Messages</h2>
-    <DataState :loading="loading" :error="error" :empty="!messages.length" empty-text="No messages on this job yet." @retry="reload">
-      <ul class="mt-4 max-h-[420px] space-y-3 overflow-auto">
-        <li v-for="m in messages" :key="m.id" class="rounded-lg bg-canvas p-3">
-          <p class="text-xs text-muted"><b class="text-ink">{{ m.sender_name || words(m.sender_role) }}</b> · {{ m.stageLabel }} · {{ dateTime(m.created_at) }}</p>
-          <p class="mt-1 whitespace-pre-line text-sm text-copy">{{ m.body }}</p>
-        </li>
-      </ul>
+  <section class="chat-shell chat-shell-job">
+    <h2 class="sr-only">Messages</h2>
+    <DataState :loading="bundle.loading.value" :error="bundle.error.value" @retry="bundle.reload">
+      <div v-if="chats.length > 1" class="chat-top">
+        <div class="chat-tabs" role="group" aria-label="Who to message">
+          <button v-for="c in chats" :key="c.key" type="button" :aria-pressed="c.key === chat?.key" @click="audience = c.audience">{{ contacts[c.key]?.name || c.name }}<span v-if="c.unread" class="chat-badge">{{ c.unread > 99 ? '99+' : c.unread }}</span></button>
+        </div>
+      </div>
+      <ChatThread v-if="chat" :chat="chat" :busy="busy" @send="send" />
     </DataState>
-    <form v-if="audiences.length" class="mt-4 space-y-2" @submit.prevent="send">
-      <select v-if="audiences.length > 1" v-model="audience" class="field" aria-label="Send to">
-        <option v-for="a in audiences" :key="a.key" :value="a.key">To {{ a.label }}</option>
-      </select>
-      <textarea v-model="body" class="field" rows="2" aria-label="Message" placeholder="Write a message" />
-      <button class="btn btn-secondary" :disabled="busy || !body.trim()">Send message</button>
-    </form>
   </section>
 </template>

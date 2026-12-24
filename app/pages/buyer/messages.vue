@@ -1,1 +1,1 @@
-<template><AppShell><MessagesPage /></AppShell></template>
+<template><AppShell><MessagesPage role="buyer" /></AppShell></template>
