@@ -1,34 +1,47 @@
 # Remaining work
 
-Status on 23 December 2026, after testing against a local `printy_api` (commit `13a629a`).
+Status on 24 December 2026, after testing against a local `printy_api` (commit `58ae88d` plus the patch below).
 M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was printed to the console.
 
-## Backend (`printy_api`): patch applied
+## Backend (`printy_api`): patch waiting to be applied
 
-`backend-patches/printy_api-gaps.patch` has been applied to `printy_api` (`main` now includes the
-gap closures, plus a Postgres row-lock fix). The manager reply, share link and dispute controls
-now work against the backend.
+`backend-patches/printy_api-chat-and-delivery.patch` applies to `printy_api` commit `58ae88d` (`git apply`).
+No model changes or migrations. This app also works without it, but then has no photos, online dots,
+real names in chats, speed choice, new quantity, or problem actions.
 
-It covers walk-in job specs, manager replies, share links, opening a dispute, artwork after
-acceptance, declined request status, job titles and duplicate failure messages. There are no model
-changes or migrations.
+New: `me/contacts/` (who a chat is with, photo, online, unread), `managed-jobs/<id>/problem/` (solve an
+issue, print again, delivery failed, deliver again), and `quantity` when a manager prices a request again.
 
-Decision made in the patch: a buyer can upload artwork after accepting a quote while payment is
-waiting on artwork. Uploading closes once the file is approved.
+Fixed:
 
-The `printy_api` CI PostgreSQL job was failing before and after these changes.
+- A client's order page gave "not found" 24 hours after dispatch, before they could type the handover code.
+- Withdrawing a request crashed. It was cancelled, but the client saw an error and the manager heard nothing.
+- A withdrawn or declined request stayed "Pending" for the manager and could still be priced.
+- Pricing a quote again after a "Faster" one charged the client too little.
+- A client's replies, declines and acceptances went to the print shop, with the client's full price.
+- Messages disappeared from a quote when it was priced again.
+- A dispute did not stop the job: the printer could go on, which also wiped the "disputed" status.
+- Accepting a quote whose price had changed crashed. The page now shows the old and new price and
+  confirms the change (this part also works without the patch). A client without an account sees the
+  price, and any change, after the SMS code (this needs the patch).
+- Job titles ended in "none", and the client's history named the printer as their manager.
+
+`backend-patches/printy_api-gaps.patch` was applied earlier and is part of `printy_api` `main`.
 
 ## Backend: still open
 
-1. **The chosen speed is not acted on.** The calculator sends it as
-   `request_details_snapshot.speed`; the backend stores it there, but `speed_snapshot` stays empty.
-2. **Recommended managers all show the same price per speed,** and `on_time_pct` is empty until a
+1. **Recommended managers all show the same price per speed,** and `on_time_pct` is empty until a
    manager has 10 completed jobs.
-
+2. **The manager sees different production amounts for one job.** The gap is the shop uplift
+   (`pricing/services/manager_money.py`).
 3. **Manager job page: the badge can say "Artwork approval" while the progress bar says
    "Production".** The two come from different backend projections.
 4. **No endpoint lets a signed-in user verify their phone number.** Numbers are only verified when a
    client accepts an invite. Unverified numbers block M-Pesa payouts, so no screen was built.
+5. **"I already hold the file" stalls after payment** until somebody uploads the artwork.
+6. **The printer approves their own quality check.** The manager can now send the work back afterwards.
+7. **The client is not shown why a manager declined their request.** The reason is stored.
+8. **No emails** about payment, dispatch or delivery. These are in-app notifications only.
 
 ## Calculator design (`/quote`)
 
@@ -37,12 +50,11 @@ The `printy_api` CI PostgreSQL job was failing before and after these changes.
 - [ ] Add the images the design files reference under `export/`; they were never supplied.
 - [ ] Compare side by side with `printy-calculator.html` and `recommended-manager-card.html`.
       Option chips come from the backend's configuration, so they differ from the mockup's.
-- [ ] Show the chosen speed to the manager on their quote page.
 
 ## Frontend
 
 - [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright suite in
-      `tests/e2e/` (page loads, and list rows opening their record), which CI does not run. The four-role journey spec is skipped.
+      `tests/e2e/` (page loads, list rows opening their record, chat, handover code and problem actions), which CI does not run. The four-role journey spec is skipped.
 - [ ] Have someone who owns the legal text check `/terms`, `/privacy` and `/help`. They were copied
       unchanged from `printy_ui` (version 2.0) and may describe it rather than this app.
 - [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab

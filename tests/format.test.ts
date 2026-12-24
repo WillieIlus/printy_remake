@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appRoute, localUrl, matchProduct, money, normalisePhone, originOf, PHONE_PATTERN, productName, quoteStatus, tone, words } from '../app/utils/format'
+import { appRoute, handoverCode, initials, jobStage, localUrl, makeHandoverCode, mentions, matchProduct, money, normalisePhone, originOf, PHONE_PATTERN, printerStage, productName, quoteStatus, tone, words } from '../app/utils/format'
 
 describe('money', () => {
   it('keeps cents only when there are any', () => {
@@ -16,6 +16,10 @@ describe('money', () => {
 describe('quoteStatus', () => {
   it('shows a declined offer even when the request still says responded', () => {
     expect(quoteStatus({ status: 'quoted', status_label: 'Responded', latest_response: { status: 'rejected' } })).toEqual({ status: 'rejected', label: 'Declined' })
+  })
+  it('shows a withdrawn request as withdrawn when the list still says pending', () => {
+    expect(quoteStatus({ status: 'pending', status_label: 'Pending', raw_status: 'cancelled' })).toEqual({ status: 'cancelled', label: 'Withdrawn' })
+    expect(quoteStatus({ status: 'pending', status_label: 'Pending', raw_status: 'rejected' }).label).toBe('Declined')
   })
   it('otherwise keeps the server status', () => {
     expect(quoteStatus({ status: 'quoted', status_label: 'Responded', latest_response: { status: 'sent' } })).toEqual({ status: 'quoted', label: 'Responded' })
@@ -62,5 +66,38 @@ describe('links and input', () => {
     expect(productName('business_card')).toBe('Business card')
     expect(productName('Send this to the client')).toBe('')
     expect(words('awaiting_payment')).toBe('Awaiting payment')
+  })
+})
+
+describe('handover code', () => {
+  it('reads a code however it is typed', () => {
+    expect(handoverCode(' k7m-2qp ')).toBe('K7M2QP')
+    expect(handoverCode(undefined)).toBe('')
+  })
+  it('makes six characters that cannot be misread', () => {
+    for (let i = 0; i < 50; i++) expect(handoverCode(makeHandoverCode())).toMatch(/^[A-HJ-NP-Z2-9]{6}$/)
+  })
+})
+
+describe('mentions', () => {
+  it('finds a first name as a whole word only', () => {
+    expect(mentions('Hi @Amina, ready?', 'Amina Otieno')).toBe(true)
+    expect(mentions('mail@aminata.com', 'Amina Otieno')).toBe(false)
+    expect(mentions('@Aminata', 'Amina')).toBe(false)
+    expect(mentions('@', '')).toBe(false)
+  })
+  it('has initials for a face without a photo', () => expect(initials('Faith  Wanjiru')).toBe('FW'))
+})
+
+describe('stage badges', () => {
+  const stages = [{ key: 'production', label: 'Production', state: 'done' }, { key: 'delivery', label: 'Delivery', state: 'current' }]
+  it('tells dispatched and completed apart', () => {
+    expect(jobStage({ ticket: { stages } }).label).toBe('Delivery')
+    expect(jobStage({ ticket: { stages }, handover_code: 'K7M2QP' }).label).toBe('On its way')
+    expect(jobStage({ ticket: { stages: stages.map(s => ({ ...s, state: 'done' })) }, handover_code: 'K7M2QP' }).label).toBe('Completed')
+  })
+  it('takes dispatch from the job, because the assignment stays ready', () => {
+    expect(printerStage({ status: 'ready', managed_job_status: 'delivered' }).label).toBe('Dispatched')
+    expect(printerStage({ status: 'ready', production_stage_label: 'Ready' }).label).toBe('Ready')
   })
 })
