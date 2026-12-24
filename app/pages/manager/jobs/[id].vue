@@ -7,10 +7,11 @@ const shops = useResource(async () => asList(await api('dashboard/partner/produc
 const job = computed<any>(() => card.data.value)
 const row = computed<any>(() => list.data.value)
 const next = computed<any>(() => job.value?.next_action)
+// Newest first, without the bookkeeping behind an undone or repeated step.
+const history = computed<any[]>(() => (job.value?.thread || []).filter((e: any) => !['Stage correction recorded', 'Action recorded'].includes(e.title)).reverse())
 const { busy, run } = useAction()
 const shopId = ref<number | null>(null)
 const note = ref('')
-const handover = ref('')
 const reload = () => Promise.all([card.reload(), list.reload(), files.reload()])
 const needsShop = computed(() => ['dispatch_job', 'reassign_job'].includes(next.value?.code))
 // Preselect the shop the job was priced on, when the server names one.
@@ -19,7 +20,6 @@ watch([shops.data, row], ([list, job]) => { if (list && job) shopId.value ??= jo
 async function act() {
   const body: Record<string, any> = { code: next.value.code, note: note.value }
   if (needsShop.value) body.shop_id = shopId.value
-  if (next.value.params?.requires_handover_code) body.handover_code = handover.value
   if (await run(() => api(`managed-jobs/${id}/actions/next/`, { method: 'POST', body }), 'Done.')) { note.value = ''; reload() }
 }
 async function artwork(action: 'manager_approve' | 'manager_request_changes') {
@@ -30,27 +30,31 @@ async function upload(file: File) {
   form.append('file', file)
   if (await run(() => api(`managed-jobs/${id}/files/artwork/`, { method: 'POST', body: form }), 'Artwork uploaded.')) reload()
 }
-async function delivered() {
-  if (await run(() => api(`managed-jobs/${id}/delivery/mark-delivered/`, { method: 'POST', body: { note: note.value } }), 'Marked delivered. The client now has a handover code.')) reload()
+// Sending the parcel off needs a code, so it has its own form instead of the plain next-step button.
+const sentCode = computed(() => job.value?.delivery?.handover_code || '')
+const badge = computed(() => jobStage({ ticket: job.value?.ticket, handover_code: sentCode.value, current_stage_key: row.value?.status || job.value?.stage?.key }))
+const canDispatch = computed(() => !sentCode.value && (row.value?.status === 'ready' || ['coordinate_delivery', 'mark_dispatched'].includes(next.value?.code)))
+async function dispatch(handover_code: string) {
+  if (await run(() => api(`managed-jobs/${id}/delivery/mark-delivered/`, { method: 'POST', body: { handover_code } }), 'Marked dispatched. Send the code with the parcel.')) reload()
 }
+useJobNews(id, reload)
 </script>
 <template>
   <AppShell>
     <DataState :loading="card.loading.value" :error="card.error.value" @retry="reload">
       <template v-if="job">
-        <PageHeader back="/manager/jobs" :kicker="job.code" :title="row ? `${words(row.product_label)} for ${row.client_name}` : 'Managed job'" :subtitle="job.owner?.label"><StatusBadge :status="row?.status || job.stage?.key" :label="job.stage?.label" /></PageHeader>
+        <PageHeader back="/manager/jobs" :kicker="job.code" :title="row ? `${words(row.product_label)} for ${row.client_name}` : 'Managed job'" :subtitle="job.owner?.label"><StatusBadge v-bind="badge" /></PageHeader>
         <section class="app-surface p-5"><StageList :stages="job.ticket?.stages || job.workflow?.stages || []" /></section>
         <div class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
           <div class="space-y-5">
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Next step</h2>
-              <p class="mt-1 text-sm text-muted">{{ next?.label }}</p>
-              <form v-if="next && next.code !== 'none' && next.actor === 'manager' && next.code !== 'upload_artwork'" class="mt-3 space-y-3" @submit.prevent="act">
+              <p v-if="!job.problem" class="mt-1 text-sm text-muted">{{ next?.label }}</p>
+              <form v-if="next && next.code !== 'none' && next.actor === 'manager' && next.code !== 'upload_artwork' && !canDispatch" class="mt-3 space-y-3" @submit.prevent="act">
                 <div v-if="needsShop">
                   <label class="label" for="shop">Production shop</label>
                   <select id="shop" v-model="shopId" class="field" required><option v-for="s in shops.data.value || []" :key="s.id" :value="s.id">{{ s.name }} · {{ s.city }}</option></select>
                 </div>
-                <div v-if="next.params?.requires_handover_code"><label class="label" for="hc">Handover code</label><input id="hc" v-model="handover" class="field" required></div>
                 <input v-model="note" class="field" aria-label="Note" placeholder="Note (optional)">
                 <button class="btn btn-primary" :disabled="busy">{{ next.label }}</button>
               </form>
@@ -59,9 +63,11 @@ async function delivered() {
                 <button type="button" class="btn btn-secondary" :disabled="busy" @click="artwork('manager_approve')">Approve artwork</button>
                 <button type="button" class="btn btn-quiet" :disabled="busy" @click="artwork('manager_request_changes')">Request artwork changes</button>
               </div>
-              <button v-if="row?.status === 'ready' && !['coordinate_delivery', 'mark_dispatched'].includes(next?.code)" type="button" class="btn btn-primary mt-3" :disabled="busy" @click="delivered">Mark delivered</button>
+              <HandoverCode v-if="sentCode" class="mt-3" :code="sentCode" :received="['completed', 'closed'].includes(row?.status)" />
+              <HandoverForm v-else-if="canDispatch" class="mt-3" :busy="busy" @dispatch="dispatch" />
+              <JobProblem class="mt-4" :job-id="id" role="manager" :problem="job.problem" :status="row?.status" @done="reload" />
             </section>
-            <JobMessages :job-id="id" />
+            <JobMessages :job-id="id" role="manager" :names="{ client: row?.client_name, printer: row?.assigned_shop_name }" />
           </div>
           <aside class="space-y-5">
             <DisputeForm :job-id="id" :disputed="row?.status === 'disputed'" @opened="reload" />
@@ -72,7 +78,7 @@ async function delivered() {
             </section>
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">History</h2>
-              <ol class="mt-3 space-y-2 text-sm"><li v-for="e in job.thread || []" :key="e.id"><b class="text-ink">{{ e.title }}</b><span class="block text-xs text-muted">{{ e.actor?.name }} · {{ dateTime(e.at) }}</span></li></ol>
+              <ol class="mt-3 space-y-2 text-sm"><li v-for="e in history" :key="e.id"><b class="text-ink">{{ e.title }}</b><span class="block text-xs text-muted">{{ e.actor?.name }} · {{ dateTime(e.at) }}</span></li></ol>
             </section>
           </aside>
         </div>

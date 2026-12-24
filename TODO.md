@@ -1,34 +1,36 @@
 # Remaining work
 
-Status on 23 December 2026, after testing against a local `printy_api` (commit `13a629a`).
-M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was printed to the console.
+Status on 24 December 2026, after testing against a local `printy_api` on Redis and PostgreSQL.
+M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was written to files.
 
-## Backend (`printy_api`): patch applied
+## Backend (`printy_api`): patch waiting to be applied
 
-`backend-patches/printy_api-gaps.patch` has been applied to `printy_api` (`main` now includes the
-gap closures, plus a Postgres row-lock fix). The manager reply, share link and dispute controls
-now work against the backend.
+`backend-patches/printy_api-chat-delivery-and-open-points.patch` holds two commits on top of `printy_api`
+`main` (`58ae88d`). In a clone of `printy_api`, with the path to this file:
 
-It covers walk-in job specs, manager replies, share links, opening a dispute, artwork after
-acceptance, declined request status, job titles and duplicate failure messages. There are no model
-changes or migrations.
+```sh
+git checkout main && git pull
+git am /path/to/printy_api-chat-delivery-and-open-points.patch
+git push origin main
+```
 
-Decision made in the patch: a buyer can upload artwork after accepting a quote while payment is
-waiting on artwork. Uploading closes once the file is approved.
+Then on the server, in the `printy_api` folder: `git pull --ff-only && scripts/deploy.sh`. It runs one small
+migration (`clients/0002`). `REDIS_URL` must be set; the script installs a local Redis when it is missing
+and stops before the restart when Redis does not answer.
 
-The `printy_api` CI PostgreSQL job was failing before and after these changes.
+This app also works without the patch. Until it is deployed there are no photos, online dots, speed choice,
+problem actions, phone confirmation, decline reason, payout figures or event emails.
 
-## Backend: still open
+By design, not a fault: every recommended manager shows the same price for the same job, and
+`on_time_pct` stays empty until a manager has 10 completed jobs.
 
-1. **The chosen speed is not acted on.** The calculator sends it as
-   `request_details_snapshot.speed`; the backend stores it there, but `speed_snapshot` stays empty.
-2. **Recommended managers all show the same price per speed,** and `on_time_pct` is empty until a
-   manager has 10 completed jobs.
+Still open:
 
-3. **Manager job page: the badge can say "Artwork approval" while the progress bar says
-   "Production".** The two come from different backend projections.
-4. **No endpoint lets a signed-in user verify their phone number.** Numbers are only verified when a
-   client accepts an invite. Unverified numbers block M-Pesa payouts, so no screen was built.
+1. **The printer approves their own quality check.** The manager is told, and can send the work back.
+   If the manager should approve it first, as in the prototype, that is a new step to build.
+2. **Reminders after 12 and 24 hours are not sent.** Nothing runs `notify_stage_owners` and
+   `process_email_outbox`. The second sends *everything* still waiting, including old mails, so clear
+   the old `EmailOutbox` rows before scheduling it. Emails at each event do not depend on it.
 
 ## Calculator design (`/quote`)
 
@@ -37,12 +39,11 @@ The `printy_api` CI PostgreSQL job was failing before and after these changes.
 - [ ] Add the images the design files reference under `export/`; they were never supplied.
 - [ ] Compare side by side with `printy-calculator.html` and `recommended-manager-card.html`.
       Option chips come from the backend's configuration, so they differ from the mockup's.
-- [ ] Show the chosen speed to the manager on their quote page.
 
 ## Frontend
 
 - [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright suite in
-      `tests/e2e/` (page loads, and list rows opening their record), which CI does not run. The four-role journey spec is skipped.
+      `tests/e2e/` (page loads, list rows opening their record, chat, handover code, problem actions, phone number and money), which CI does not run. The four-role journey spec is skipped.
 - [ ] Have someone who owns the legal text check `/terms`, `/privacy` and `/help`. They were copied
       unchanged from `printy_ui` (version 2.0) and may describe it rather than this app.
 - [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab
@@ -52,7 +53,7 @@ The `printy_api` CI PostgreSQL job was failing before and after these changes.
 
 ## Not yet tested
 
-- [ ] Sending a payout through M-Pesa B2C (blocked locally: no verified phone numbers).
+- [ ] Sending a payout through M-Pesa B2C (`AUTO_PAYOUTS_ENABLED` is off).
 - [ ] Refund and release outcomes of a dispute (only "Dismiss" was exercised).
 - [ ] Real M-Pesa, SMS and email delivery.
 - [ ] A production deployment (HTTPS, real domain, cookie and CSRF settings).

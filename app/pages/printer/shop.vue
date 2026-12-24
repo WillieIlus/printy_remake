@@ -15,6 +15,15 @@ watch(card.data, (value: any) => {
   finishings.value = value.finishing_rows.map((r: any) => ({ ...r }))
 })
 const { busy, run } = useAction()
+// Clients can only be offered a faster print when the shop says it can do one.
+const speeds = ref<any[]>([])
+const loadSpeeds = async () => { if (shop.value) speeds.value = (await api('pricing/shop-speed-settings/', { query: { shop: shop.value.id } }).catch(() => ({}))).tiers || [] }
+watch(shop, loadSpeeds)
+async function saveSpeeds() {
+  const tiers = speeds.value.map(t => ({ key: t.key, enabled: t.enabled, hours: t.hours || null }))
+  const result = await run(() => api('pricing/shop-speed-settings/', { method: 'POST', body: { shop: shop.value.id, tiers } }), 'Speeds saved.')
+  if (result) speeds.value = result.tiers
+}
 
 async function createShop() {
   if (!(await run(() => api('shops/', { method: 'POST', body: { ...create } }), 'Shop created. Now add your prices.'))) return
@@ -63,7 +72,7 @@ async function goLive() {
           </section>
           <section class="app-surface overflow-x-auto p-5">
             <h2 class="font-bold text-ink">Paper and printing (KES per sheet)</h2>
-            <table class="mt-3 w-full min-w-[640px] text-left text-sm">
+            <table class="mt-3 w-full min-w-[640px] text-left text-sm [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-4">
               <thead><tr class="mini-label"><th class="py-2">Offer</th><th>Paper</th><th>Paper cost</th><th>Print 1 side</th><th>Print 2 sides</th></tr></thead>
               <tbody>
                 <tr v-for="row in papers" :key="row.key" class="border-t border-line">
@@ -78,7 +87,7 @@ async function goLive() {
           </section>
           <section class="app-surface overflow-x-auto p-5">
             <h2 class="font-bold text-ink">Finishing (KES)</h2>
-            <table class="mt-3 w-full min-w-[520px] text-left text-sm">
+            <table class="mt-3 w-full min-w-[520px] text-left text-sm [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-4">
               <thead><tr class="mini-label"><th class="py-2">Offer</th><th>Finishing</th><th>Price</th><th>Minimum charge</th></tr></thead>
               <tbody>
                 <tr v-for="row in finishings" :key="row.key" class="border-t border-line">
@@ -91,6 +100,17 @@ async function goLive() {
             </table>
           </section>
           <div class="flex flex-wrap gap-3"><button class="btn btn-primary" :disabled="busy">Save price list</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="goLive">Confirm and go live</button></div>
+        </form>
+        <form v-if="speeds.length" class="app-surface mt-5 p-5" @submit.prevent="saveSpeeds">
+          <h2 class="font-bold text-ink">Faster printing</h2>
+          <p class="mt-1 text-sm text-muted">Clients can ask for a faster print. Tick what your shop can do. Printy adds the extra charge to your price.</p>
+          <ul class="mt-3 space-y-2">
+            <li v-for="t in speeds" :key="t.key" class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line p-3 text-sm">
+              <label class="flex min-w-[160px] flex-1 cursor-pointer items-center gap-3"><input v-model="t.enabled" type="checkbox"><span><b class="block text-ink">{{ t.label }}</b><span class="text-xs text-muted">{{ t.surcharge_percent }}% extra on production</span></span></label>
+              <label class="flex items-center gap-2 text-muted">Ready in <input v-model.number="t.hours" type="number" min="1" class="field w-20!" :disabled="!t.enabled" :aria-label="`${t.label} working hours`"> working hours</label>
+            </li>
+          </ul>
+          <button class="btn btn-primary mt-3" :disabled="busy">Save speeds</button>
         </form>
       </DataState>
     </DataState>

@@ -15,9 +15,12 @@ const rows = computed(() => asList(data.value).filter(q => !props.client || isCl
   ...quoteStatus(q),
   flag: q.needs_attention || q.next_step?.is_mine,
 })))
+const { query, stage, stages, shown } = useListFilter(rows)
 </script>
 <template>
   <DataState :loading="loading" :error="error" :empty="!rows.length" :empty-text="role === 'buyer' ? 'You have no quote requests yet.' : client ? `No quote requests from ${client}.` : 'No quote requests are assigned to you.'" @retry="reload">
-    <RecordList :rows="rows" />
+    <ListFilter v-if="!limit && rows.length > 1" v-model:query="query" v-model:stage="stage" :stages="stages" />
+    <RecordList :rows="shown" />
+    <p v-if="!shown.length" class="px-5 py-8 text-center text-sm text-muted">Nothing matches. Clear the search to see everything.</p>
   </DataState>
 </template>

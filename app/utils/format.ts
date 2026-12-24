@@ -85,8 +85,59 @@ export function matchProduct<T extends { key: string; available?: boolean }>(pro
   return products.find(p => p.available !== false && !!text && text.includes(plain(p.key)))
 }
 
-/** A declined offer can leave the request "responded"; show what happened to the offer. */
+/** A declined offer can leave the request "responded", and a withdrawn request can be listed as "pending": show how it ended. */
 export function quoteStatus(q: any): { status: string; label: string } {
   if (['rejected', 'declined'].includes(q?.latest_response?.status)) return { status: 'rejected', label: 'Declined' }
+  const ended = [q?.status, q?.raw_status].find(s => ['cancelled', 'rejected', 'declined'].includes(s))
+  if (ended) return ended === 'cancelled' ? { status: 'cancelled', label: 'Withdrawn' } : { status: 'rejected', label: 'Declined' }
   return { status: q?.status, label: q?.status_label }
 }
+
+/** Handover codes: letters and digits only, 4 to 12 of them, as printy_api checks them. */
+export function handoverCode(raw?: unknown) {
+  return String(raw ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+}
+
+/** A code to write on the parcel. Letters and digits that look alike (0/O, 1/I/L) are left out. */
+export function makeHandoverCode() {
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+  const code = Array.from(crypto.getRandomValues(new Uint32Array(6)), n => letters[n % letters.length]).join('')
+  return `${code.slice(0, 3)}-${code.slice(3)}`
+}
+
+/** Today, Yesterday, or the date: the separators between days in a chat. */
+export function dayLabel(value: string, now = new Date()) {
+  const key = (d: Date) => d.toLocaleDateString('en-CA')
+  const day = new Date(value)
+  if (key(day) === key(now)) return 'Today'
+  if (key(day) === key(new Date(now.getTime() - 864e5))) return 'Yesterday'
+  return day.toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** True when a message names this person: "@Amina" or "@Amina Otieno". */
+export function mentions(body: string, name?: string | null) {
+  const first = String(name || '').trim().split(/\s+/)[0]
+  if (!first) return false
+  return new RegExp(`(^|[^\\p{L}\\p{N}])@${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(body)
+}
+
+export function initials(name?: string | null) {
+  return String(name || '?').trim().split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase()
+}
+
+/**
+ * The stage badge of a buyer's job, from the same seven stages the progress bar shows.
+ * The backend's own label lags behind it: "Artwork check" while the job is in production.
+ */
+export function jobStage(job: any): { status: string; label: string } {
+  if (['cancelled', 'disputed'].includes(job?.current_stage_key)) return { status: job.current_stage_key, label: job.current_stage }
+  const stages: any[] = job?.ticket?.stages || []
+  if (stages.length && stages.every(s => s.state === 'done')) return { status: 'completed', label: 'Completed' }
+  if (job?.handover_code) return { status: 'dispatched', label: 'On its way' }
+  const now = stages.find(s => s.state === 'current')
+  return now ? { status: now.key, label: now.label } : { status: job?.current_stage_key, label: job?.current_stage }
+}
+
+/** The printer's badge. The assignment stays "Ready" until the client has the parcel, so dispatch comes from the job. */
+export const printerStage = (assignment: any): { status: string; label?: string } =>
+  (assignment?.managed_job_status === 'delivered' ? { status: 'dispatched', label: 'Dispatched' } : { status: assignment?.status, label: assignment?.production_stage_label })

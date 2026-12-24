@@ -4,7 +4,7 @@ const detail = useResource(async () => (await api(`dashboard/partner/quotes/${id
 const card = useResource(async () => (await api(`quote-cards/request/${id}/`)).quotes?.[0])
 const q = computed<any>(() => detail.data.value)
 const response = computed<any>(() => q.value?.latest_response)
-const canPrice = computed(() => q.value && !q.value.managed_job && !['accepted', 'closed', 'rejected', 'declined', 'cancelled'].includes(q.value.status))
+const canPrice = computed(() => q.value && !q.value.managed_job && !['accepted', 'closed', 'rejected', 'cancelled'].includes(quoteStatus(q.value).status))
 const { busy, run } = useAction()
 const options = ref<any[] | null>(null)
 const missing = ref<string[]>([])
@@ -15,15 +15,25 @@ const prepared = ref<any>(null)
 const sent = ref<any>(null)
 const declineReason = ref('')
 const artworkNote = ref('')
-const reply = ref('')
+const speeds = ref<any[]>([])
+const speed = ref('standard')
+// Older versions of printy_api do not send this.
+const asked = computed<any>(() => q.value?.client_request || {})
+const quantity = ref<number | null>(null)
+watch(() => asked.value.quantity, (n) => { quantity.value = n || null }, { immediate: true })
+const newQuantity = computed(() => (quantity.value && quantity.value !== asked.value.quantity ? { quantity: quantity.value } : {}))
+// Prices belong to one quantity. A new one has to be priced again.
+watch(quantity, () => { options.value = null; prepared.value = null })
 const share = ref<{ share_url: string; whatsapp_text: string } | null>(null)
 const toast = useToast()
 const shareable = computed(() => ['sent', 'revised', 'modified', 'accepted'].includes(response.value?.status))
 const reload = () => Promise.all([detail.reload(), card.reload()])
+useQuoteNews(id, reload)
 
 async function findPrices() {
-  const result = await run(() => api(`dashboard/partner/quotes/${id}/shop-options/`, { method: 'POST', body: {} }))
+  const result = await run(() => api(`dashboard/partner/quotes/${id}/shop-options/`, { method: 'POST', body: newQuantity.value }))
   if (!result) return
+  prepared.value = null
   options.value = result.results || []
   missing.value = result.missing_fields || []
   shopId.value = options.value!.find(o => o.can_produce !== false)?.shop_id ?? null
@@ -31,26 +41,33 @@ async function findPrices() {
 async function prepare() {
   const option = options.value?.find(o => o.shop_id === shopId.value)
   if (!option) return
-  prepared.value = await run(() => api(`dashboard/partner/quotes/${id}/prepare/`, {
+  const result = await run(() => api(`dashboard/partner/quotes/${id}/prepare/`, {
     method: 'POST',
     body: {
       shop: option.shop_id,
       pricing_snapshot: { currency: 'KES', selected_shops: [{ id: option.shop_id, slug: option.shop_slug, preview: option.preview_snapshot }] },
       markup_pct: String(markup.value),
       note: note.value,
+      ...newQuantity.value,
     },
   }), 'Quote prepared. Review it, then send it to the client.')
-  if (prepared.value) reload()
+  if (!result) return
+  // The shop decides which speeds it offers, and printy_api prices each one with this markup.
+  // A printy_api without client_request gets the price wrong when a faster quote is priced again.
+  const query = { shop: option.shop_id, base_production_cost: result.printer_total, markup_pct: markup.value, quote_request: id }
+  speeds.value = !q.value.client_request ? [] : await api('pricing/speed-options/', { query }).then(r => (r.options || []).filter((o: any) => o.client_price)).catch(() => [])
+  speed.value = speeds.value.some(o => o.key === asked.value.speed) ? asked.value.speed : 'standard'
+  // Shown last: the Send button must not be there before the speed is chosen.
+  prepared.value = result
+  reload()
 }
 async function send() {
-  const result = await run(() => api(`dashboard/partner/quotes/${id}/send-to-client/`, { method: 'POST', body: {} }), 'Quote sent to the client.')
+  const body = speed.value === 'standard' ? {} : { speed_tier: speed.value }
+  const result = await run(() => api(`dashboard/partner/quotes/${id}/send-to-client/`, { method: 'POST', body }), 'Quote sent to the client.')
   if (result) { sent.value = result; prepared.value = null; options.value = null; reload() }
 }
 async function decline() {
   if (await run(() => api(`dashboard/partner/quotes/${id}/decline/`, { method: 'POST', body: { reason: declineReason.value } }), 'Request declined.')) reload()
-}
-async function sendReply() {
-  if (await run(() => api(`shop/responses/${response.value.id}/reply/`, { method: 'POST', body: { message: reply.value } }), 'Reply sent.')) { reply.value = ''; reload() }
 }
 async function createShare() {
   share.value = await run(() => api(`quotes/${id}/share/`, { method: 'POST', body: {} })) || share.value
@@ -67,12 +84,25 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
   <AppShell>
     <DataState :loading="detail.loading.value" :error="detail.error.value" @retry="reload">
       <template v-if="q">
-        <PageHeader back="/manager/quotes" :kicker="q.code" :title="card.data.value?.spec?.summary || words(q.product) || 'Print request'" :subtitle="`Client: ${q.client_name || q.customer_name}`"><StatusBadge :status="q.status" :label="q.status_label" /></PageHeader>
+        <PageHeader back="/manager/quotes" :kicker="q.code" :title="card.data.value?.spec?.summary || words(q.product) || 'Print request'" :subtitle="`Client: ${q.client_name || q.customer_name}`"><StatusBadge v-bind="quoteStatus(q)" /></PageHeader>
         <section v-if="q.ticket?.stages" class="app-surface mb-5 p-5"><StageList :stages="q.ticket.stages" /></section>
         <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
           <div class="space-y-5">
+            <section v-if="asked.speed || asked.delivery_location || asked.notes" class="app-surface p-5">
+              <h2 class="font-bold text-ink">What the client asked for</h2>
+              <dl class="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+                <div v-if="asked.speed" class="flex justify-between gap-3"><dt class="text-muted">Speed</dt><dd class="font-bold text-ink">{{ words(asked.speed) }}</dd></div>
+                <div v-if="asked.delivery_location" class="flex justify-between gap-3"><dt class="text-muted">Delivery area</dt><dd class="text-right text-ink">{{ asked.delivery_location }}</dd></div>
+                <div v-if="asked.notes" class="sm:col-span-2"><dt class="text-muted">Notes</dt><dd class="whitespace-pre-line text-ink">{{ asked.notes }}</dd></div>
+              </dl>
+            </section>
             <section v-if="canPrice" class="app-surface p-5">
               <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-bold text-ink">Price this request</h2><button type="button" class="btn btn-secondary" :disabled="busy" @click="findPrices">{{ options ? 'Refresh prices' : 'Find production prices' }}</button></div>
+              <div v-if="asked.quantity" class="mt-3 flex flex-wrap items-center gap-3">
+                <label class="label mb-0" for="qty">Quantity</label>
+                <input id="qty" v-model.number="quantity" type="number" min="1" class="field w-32!">
+                <span v-if="quantity && quantity !== asked.quantity" class="text-sm text-muted">The order is for {{ asked.quantity }}. It changes to {{ quantity }} when you send the new price.</span>
+              </div>
               <p v-if="options && !options.length" class="mt-3 text-sm text-muted">No print shop can price this yet.<span v-if="missing.length"> Missing: {{ missing.join(', ') }}.</span></p>
               <form v-if="options?.length" class="mt-4 space-y-3" @submit.prevent="prepare">
                 <label v-for="o in options" :key="o.shop_id" class="flex cursor-pointer items-center gap-3 rounded-lg border border-line p-3">
@@ -87,10 +117,21 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
                 <button class="btn btn-primary" :disabled="busy || !shopId">Prepare quote</button>
               </form>
               <dl v-if="prepared" class="mt-4 space-y-1 rounded-lg bg-canvas p-4 text-sm">
-                <div class="flex justify-between"><dt>Printer total</dt><dd>{{ money(prepared.printer_total) }}</dd></div>
-                <div class="flex justify-between"><dt>Your markup</dt><dd>{{ money(prepared.markup_amount) }}</dd></div>
+                <!-- Older versions of printy_api send only the cost and the markup, not what each side is paid. -->
+                <div class="flex justify-between"><dt>{{ prepared.printer_payout ? 'Printer gets' : 'Printer total' }}</dt><dd>{{ money(prepared.printer_payout ?? prepared.printer_total) }}</dd></div>
+                <div class="flex justify-between"><dt>{{ prepared.manager_payout ? 'You get' : 'Your markup' }}</dt><dd>{{ money(prepared.manager_payout ?? prepared.markup_amount) }}</dd></div>
                 <div class="flex justify-between"><dt>Printy fee</dt><dd>{{ money(prepared.printy_fee) }}</dd></div>
                 <div class="flex justify-between font-bold text-ink"><dt>Client pays</dt><dd>{{ money(prepared.manager_total_to_client) }}</dd></div>
+                <fieldset v-if="speeds.length > 1" class="space-y-2 pt-3">
+                  <legend class="label">Speed to quote</legend>
+                  <label v-for="o in speeds" :key="o.key" class="flex cursor-pointer items-center gap-3 rounded-lg border border-line bg-surface p-3">
+                    <input v-model="speed" type="radio" :value="o.key">
+                    <span class="flex-1"><b class="block text-ink">{{ o.label }}</b><span class="text-xs text-muted">About {{ o.turnaround_hours }} working hours</span></span>
+                    <span class="font-bold tabular-nums text-ink">{{ money(o.client_price) }}</span>
+                  </label>
+                  <p class="text-xs text-muted">The client sees every speed here and can switch before paying.</p>
+                </fieldset>
+                <p v-if="asked.speed && asked.speed !== 'standard' && !speeds.some(o => o.key === asked.speed)" class="text-sm text-danger">The client asked for {{ words(asked.speed).toLowerCase() }}, and this shop does not offer it. Tell the client, or pick another shop.</p>
                 <button type="button" class="btn btn-primary mt-3 w-full" :disabled="busy" @click="send">Send to client</button>
               </dl>
               <button v-else-if="['draft', 'pending'].includes(response?.status)" type="button" class="btn btn-primary mt-4" :disabled="busy" @click="send">Send prepared quote ({{ money(response.total) }})</button>
@@ -99,12 +140,7 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
               <h2 class="font-bold text-ink">Client has no account yet</h2>
               <p class="mt-2 break-all text-sm text-muted">Share this link so they can set a password: <NuxtLink :to="`/client-invite?token=${sent.client_invite_token || sent.claim_token}`" class="text-action underline">/client-invite?token={{ sent.client_invite_token || sent.claim_token }}</NuxtLink></p>
             </section>
-            <section v-if="response?.conversation?.length || shareable" class="app-surface p-5">
-              <h2 class="font-bold text-ink">Messages about this quote</h2>
-              <p v-if="!response.conversation?.length" class="mt-2 text-sm text-muted">No messages yet.</p>
-              <ul class="mt-3 space-y-2"><li v-for="m in response.conversation" :key="m.id" class="rounded-lg bg-canvas p-3 text-sm"><p class="text-xs text-muted">{{ m.sender_name }} · {{ dateTime(m.created_at) }}</p><p class="mt-1 whitespace-pre-line">{{ m.message }}</p></li></ul>
-              <form class="mt-3 space-y-2" @submit.prevent="sendReply"><textarea v-model="reply" class="field" rows="2" aria-label="Reply to your client" placeholder="Reply to your client" required /><button class="btn btn-secondary" :disabled="busy">Send reply</button></form>
-            </section>
+            <QuoteMessages v-if="response && (response.conversation?.length || shareable)" :quote="q" role="manager" @sent="detail.reload" />
             <section class="app-surface p-5">
               <h2 class="font-bold text-ink">Artwork</h2>
               <p class="mt-2 text-sm text-muted">{{ q.artwork?.approved ? 'Approved.' : q.artwork?.reference || words(q.artwork?.review?.state || q.artwork?.state) }}</p>
@@ -134,8 +170,15 @@ async function artwork(action: 'approve' | 'manager_holds' | 'request_changes') 
               <h2 class="font-bold text-ink">Money</h2>
               <dl class="mt-3 space-y-1 text-sm">
                 <div class="flex justify-between"><dt class="text-muted">Client total</dt><dd class="font-bold text-ink">{{ money(q.client_total) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-muted">Production</dt><dd>{{ money(q.production_cost) }}</dd></div>
-                <div class="flex justify-between"><dt class="text-muted">Your margin</dt><dd>{{ money(q.manager_margin ?? q.gross_margin) }}</dd></div>
+                <template v-if="q.printer_payout">
+                  <div class="flex justify-between"><dt class="text-muted">Printer gets</dt><dd>{{ money(q.printer_payout) }}</dd></div>
+                  <div class="flex justify-between"><dt class="text-muted">Printy fee</dt><dd>{{ money(q.printy_fee) }}</dd></div>
+                  <div class="flex justify-between"><dt class="text-muted">You get</dt><dd class="font-bold text-ink">{{ money(q.manager_payout) }}</dd></div>
+                </template>
+                <template v-else>
+                  <div class="flex justify-between"><dt class="text-muted">Production</dt><dd>{{ money(q.production_cost) }}</dd></div>
+                  <div class="flex justify-between"><dt class="text-muted">Your margin</dt><dd>{{ money(q.manager_margin ?? q.gross_margin) }}</dd></div>
+                </template>
               </dl>
               <NuxtLink v-if="q.managed_job" :to="`/manager/jobs/${q.managed_job.id}`" class="btn btn-primary mt-4 w-full">Open job</NuxtLink>
             </section>
