@@ -78,6 +78,13 @@ export function productName(value?: unknown) {
   return typeof value === 'string' && /^[a-z0-9_-]+$/i.test(value) ? words(value) : ''
 }
 
+/** Finds the calculator product a listed product belongs to: "Business Cards Premium 400gsm" -> business_card. */
+export function matchProduct<T extends { key: string; available?: boolean }>(products: T[], wanted?: unknown): T | undefined {
+  const plain = (value: unknown) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const text = plain(wanted)
+  return products.find(p => p.available !== false && !!text && text.includes(plain(p.key)))
+}
+
 /** A declined offer can leave the request "responded"; show what happened to the offer. */
 export function quoteStatus(q: any): { status: string; label: string } {
   if (['rejected', 'declined'].includes(q?.latest_response?.status)) return { status: 'rejected', label: 'Declined' }

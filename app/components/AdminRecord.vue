@@ -9,7 +9,7 @@ const fields = computed(() => Object.entries(data.value || {})
 </script>
 <template>
   <DataState :loading="loading" :error="error" @retry="reload">
-    <PageHeader :back="back" :title="data?.reference || 'Record'"><StatusBadge :status="data?.status" :label="data?.status_label" /></PageHeader>
+    <PageHeader :back="back" :title="data?.reference || data?.name || 'Record'"><StatusBadge :status="data?.status" :label="data?.status_label" /></PageHeader>
     <dl class="app-surface grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
       <div v-for="[label, value] in fields" :key="String(label)"><dt class="mini-label">{{ label }}</dt><dd class="mt-1 break-words text-sm text-ink">{{ value }}</dd></div>
     </dl>
