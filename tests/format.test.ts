@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appRoute, localUrl, money, normalisePhone, originOf, PHONE_PATTERN, productName, quoteStatus, tone, words } from '../app/utils/format'
+import { appRoute, localUrl, matchProduct, money, normalisePhone, originOf, PHONE_PATTERN, productName, quoteStatus, tone, words } from '../app/utils/format'
 
 describe('money', () => {
   it('keeps cents only when there are any', () => {
@@ -20,6 +20,19 @@ describe('quoteStatus', () => {
   it('otherwise keeps the server status', () => {
     expect(quoteStatus({ status: 'quoted', status_label: 'Responded', latest_response: { status: 'sent' } })).toEqual({ status: 'quoted', label: 'Responded' })
     expect(tone('rejected')).toBe('status-red')
+  })
+})
+
+describe('matchProduct', () => {
+  const products = [{ key: 'business_card' }, { key: 'flyer' }, { key: 'large_format', available: false }]
+  it('matches a listed product to its calculator product', () => {
+    expect(matchProduct(products, 'Business Cards Business Cards - Standard')?.key).toBe('business_card')
+    expect(matchProduct(products, 'flyer')?.key).toBe('flyer')
+  })
+  it('finds nothing for an unknown, unavailable or missing product', () => {
+    expect(matchProduct(products, 'Mugs')).toBeUndefined()
+    expect(matchProduct(products, 'Large Format Banners')).toBeUndefined()
+    expect(matchProduct(products, undefined)).toBeUndefined()
   })
 })
 
