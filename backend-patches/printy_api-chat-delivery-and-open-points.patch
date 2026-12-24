@@ -1,0 +1,3051 @@
+From 2cd82bc569f9cca40f3bbaef87444d3461ab0d1b Mon Sep 17 00:00:00 2001
+From: WillieIlus <17568274+WillieIlus@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:51:24 +0000
+Subject: [PATCH 1/2] Add chat contacts, handover delivery data, job problems
+ and quote re-pricing fixes
+
+---
+ accounts/presence.py                    |  41 +++++
+ api/changes_views.py                    |   2 +
+ api/chat_views.py                       | 118 +++++++++++++
+ api/dashboard_views.py                  |  55 +++++-
+ api/quote_views.py                      |  19 +-
+ api/test_chat_contacts.py               | 226 ++++++++++++++++++++++++
+ api/test_quote_revision_pricing.py      | 158 +++++++++++++++++
+ api/urls.py                             |   6 +-
+ api/workflow_serializers.py             |  22 ++-
+ api/workflow_views.py                   |  54 ++++--
+ clients/serializers.py                  |  32 ++++
+ clients/test_audit_client_portal_otp.py |  25 +++
+ clients/views.py                        |   2 +
+ jobs/assignment_services.py             |   8 +
+ jobs/buyer_tracking.py                  |  32 ++--
+ jobs/card_projection.py                 |  14 +-
+ jobs/printer_workflow.py                |  49 ++++-
+ jobs/problem_views.py                   |  49 +++++
+ jobs/problems.py                        | 131 ++++++++++++++
+ jobs/serializers.py                     |   2 +
+ jobs/services/dispatch.py               |   2 +
+ jobs/test_buyer_tracked_jobs.py         |  13 +-
+ jobs/test_job_problems.py               | 138 +++++++++++++++
+ notifications/fanout.py                 |   4 +
+ notifications/rendering.py              |  14 ++
+ quotes/partner_services.py              |  27 +++
+ services/pricing/spec_title.py          |   3 +-
+ 27 files changed, 1196 insertions(+), 50 deletions(-)
+ create mode 100644 accounts/presence.py
+ create mode 100644 api/chat_views.py
+ create mode 100644 api/test_chat_contacts.py
+ create mode 100644 api/test_quote_revision_pricing.py
+ create mode 100644 jobs/problem_views.py
+ create mode 100644 jobs/problems.py
+ create mode 100644 jobs/test_job_problems.py
+
+diff --git a/accounts/presence.py b/accounts/presence.py
+new file mode 100644
+index 0000000..c753664
+--- /dev/null
++++ b/accounts/presence.py
+@@ -0,0 +1,41 @@
++"""Who is on Printy right now.
++
++Kept in the shared cache only: no table, no migration, nothing to clean up. An
++open Printy tab polls ``/api/me/changes/`` every few seconds, and that request
++marks the person as here. Losing the cache just means everyone looks away until
++their next poll.
++"""
++
++from __future__ import annotations
++
++from datetime import datetime
++
++from django.core.cache import cache
++from django.utils import timezone
++
++ONLINE_SECONDS = 45
++_KEEP_SECONDS = 7 * 24 * 60 * 60
++
++
++def _key(user_id) -> str:
++    return f"presence:{user_id}"
++
++
++def touch(user) -> None:
++    if getattr(user, "pk", None):
++        cache.set(_key(user.pk), timezone.now().isoformat(), _KEEP_SECONDS)
++
++
++def last_seen(user_ids) -> dict[int, datetime]:
++    """Last request time per user id; people not seen this week are left out."""
++    ids = {int(user_id) for user_id in user_ids if user_id}
++    found = cache.get_many([_key(user_id) for user_id in ids])
++    return {
++        user_id: datetime.fromisoformat(found[_key(user_id)])
++        for user_id in ids
++        if _key(user_id) in found
++    }
++
++
++def is_online(seen_at) -> bool:
++    return seen_at is not None and (timezone.now() - seen_at).total_seconds() <= ONLINE_SECONDS
+diff --git a/api/changes_views.py b/api/changes_views.py
+index 73142f4..2706cd6 100644
+--- a/api/changes_views.py
++++ b/api/changes_views.py
+@@ -17,6 +17,7 @@ from rest_framework.response import Response
+ from rest_framework.throttling import SimpleRateThrottle
+ from rest_framework.views import APIView
+ 
++from accounts.presence import touch
+ from accounts.services.roles import (
+     ActiveRoleNotHeld,
+     get_request_active_role_raw,
+@@ -81,6 +82,7 @@ class MeChangesView(APIView):
+             return Response({"detail": str(exc)}, status=403)
+ 
+         user = request.user
++        touch(user)
+         since = _parse_since(request.query_params.get("since"))
+         base = Notification.objects.filter(user=user)
+         latest_id = (
+diff --git a/api/chat_views.py b/api/chat_views.py
+new file mode 100644
+index 0000000..5fa59e6
+--- /dev/null
++++ b/api/chat_views.py
+@@ -0,0 +1,118 @@
++"""Chat extras: who the viewer is talking to, and read state for quote messages.
++
++``GET me/contacts/`` returns the other person's photo and online state for every
++job and quote conversation the viewer has. The messages themselves stay in
++``api.job_messaging_views`` (jobs) and the quote responses (quotes).
++"""
++
++from __future__ import annotations
++
++from django.db.models import Count, Q
++from rest_framework.permissions import IsAuthenticated
++from rest_framework.response import Response
++from rest_framework.views import APIView
++
++from accounts.presence import is_online, last_seen
++from accounts.services.client_visibility import client_first_name, manager_can_see_client_identity
++from common.media import absolute_media_url
++from jobs.messaging import AUDIENCE_CLIENT, AUDIENCE_PRINTER, manager_for_job, printer_for_job
++from jobs.models import ManagedJob
++from quotes.messaging import mark_messages_read
++from quotes.models import QuoteRequest, QuoteRequestMessage
++
++_LIMIT = 200
++
++
++def request_manager(quote_request):
++    return quote_request.assigned_manager or quote_request.created_by_manager
++
++
++def request_client(quote_request):
++    """A request a manager typed in is "created by" the manager; the client is ``on_behalf_of``."""
++    client = quote_request.on_behalf_of or quote_request.created_by
++    manager = request_manager(quote_request)
++    return None if client is not None and manager is not None and client.pk == manager.pk else client
++
++
++def quote_messages_to(user, request_ids):
++    """What people wrote to ``user`` about these requests. Status notes and job messages are not included."""
++    return QuoteRequestMessage.objects.filter(
++        quote_request_id__in=request_ids,
++        recipient=user,
++        managed_job__isnull=True,
++        message_type=QuoteRequestMessage.MessageType.QUOTE_CONVERSATION,
++    ).exclude(sender=user)
++
++
++class MeContactsView(APIView):
++    permission_classes = [IsAuthenticated]
++
++    def get(self, request):
++        user = request.user
++        people = {}
++
++        jobs = (
++            ManagedJob.objects.filter(Q(client=user) | Q(broker=user) | Q(assigned_shop__owner=user))
++            .select_related("client__profile", "broker__profile", "created_by__profile", "assigned_shop__owner__profile")
++            .distinct()
++            .order_by("-updated_at")[:_LIMIT]
++        )
++        for job in jobs:
++            if user.pk == job.broker_id:
++                people[f"job:{job.pk}:{AUDIENCE_CLIENT}"] = (job.client, manager_can_see_client_identity(user, job=job))
++                people[f"job:{job.pk}:{AUDIENCE_PRINTER}"] = (printer_for_job(job), True)
++            elif user.pk == job.client_id:
++                people[f"job:{job.pk}:{AUDIENCE_CLIENT}"] = (manager_for_job(job), True)
++            else:
++                people[f"job:{job.pk}:{AUDIENCE_PRINTER}"] = (manager_for_job(job), True)
++
++        requests = list(
++            QuoteRequest.objects.filter(
++                Q(created_by=user) | Q(on_behalf_of=user) | Q(assigned_manager=user) | Q(created_by_manager=user)
++            )
++            .select_related(
++                "created_by__profile", "on_behalf_of__profile", "assigned_manager__profile", "created_by_manager__profile"
++            )
++            .distinct()
++            .order_by("-updated_at")[:_LIMIT]
++        )
++        for quote_request in requests:
++            manager = request_manager(quote_request)
++            if manager is not None and manager.pk == user.pk:
++                known = manager_can_see_client_identity(user, quote_request=quote_request)
++                people[f"quote:{quote_request.pk}"] = (request_client(quote_request), known)
++            else:
++                people[f"quote:{quote_request.pk}"] = (manager, True)
++
++        unread = dict(
++            quote_messages_to(user, [quote_request.pk for quote_request in requests])
++            .filter(read_at__isnull=True)
++            .values_list("quote_request_id")
++            .annotate(Count("id"))
++        )
++        seen = last_seen(person.pk for person, _ in people.values() if person is not None)
++        contacts = {}
++        for key, (person, known) in people.items():
++            if person is None:
++                continue
++            seen_at = seen.get(person.pk)
++            profile = getattr(person, "profile", None)
++            contacts[key] = {
++                # A manager sees the first name only, and no photo, until the client has paid.
++                "name": (getattr(person, "name", "") or "") if known else client_first_name(person),
++                "avatar_url": (absolute_media_url(request, getattr(profile, "avatar", "")) or "") if known else "",
++                "online": is_online(seen_at),
++                "last_seen_at": seen_at,
++                # Job conversations carry their own count in managed-jobs/<id>/messages/.
++                "unread": unread.get(int(key.split(":")[1]), 0) if key.startswith("quote:") else None,
++            }
++        return Response({"contacts": contacts})
++
++
++class QuoteMessagesReadView(APIView):
++    """Mark everything sent to the viewer about one request as read."""
++
++    permission_classes = [IsAuthenticated]
++
++    def post(self, request, pk):
++        return Response({"marked_read": mark_messages_read(quote_messages_to(request.user, [pk]))})
+diff --git a/api/dashboard_views.py b/api/dashboard_views.py
+index 128dd59..3a1aaeb 100644
+--- a/api/dashboard_views.py
++++ b/api/dashboard_views.py
+@@ -60,7 +60,7 @@ from quotes.choices import QuoteStatus
+ from quotes.guardrails import calculate_quote_expiry, validate_partner_markup_amount
+ from quotes.models import QuoteRequest, Quote
+ from quotes.status_normalization import normalize_quote_response_status, quote_response_status_label
+-from quotes.partner_services import respond_to_assigned_quote_request
++from quotes.partner_services import apply_revised_quantity, respond_to_assigned_quote_request
+ from quotes.speed_offer import build_speed_offer_rows, buyer_speed_options_from_snapshot
+ from services.pricing.speed_tiers import (
+     apply_speed_selection,
+@@ -1245,6 +1245,28 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+             # needs_attention/muted.
+             **read_fields(viewer_read_at),
+         }
++        ended = {
++            QuoteStatus.CANCELLED: ("cancelled", "Withdrawn"),
++            QuoteStatus.REJECTED: ("rejected", "Declined"),
++        }.get(quote_request.status)
++        if ended and not client_view:
++            # The offer keeps its own status. Nothing can be priced or sent any more,
++            # so the manager must not see it as pending or sent.
++            row["status"], row["status_label"] = ended
++            row["raw_status"] = quote_request.status
++        if not client_view:
++            # What the client picked in the calculator. The manager prices from
++            # this, so a request for a faster print cannot go unnoticed.
++            asked = _dashboard_dict(self._request_snapshot_root(quote_request).get("request_details"))
++            row["client_request"] = {
++                "speed": str(asked.get("speed") or ""),
++                "delivery_location": str(asked.get("delivery_location") or ""),
++                "notes": quote_request.notes or "",
++                # One item has one quantity the manager can price again; several have not.
++                "quantity": _dashboard_int(self._assigned_request_match_payload(quote_request).get("quantity"))
++                if len(quote_request.items.all()) < 2
++                else None,
++            }
+         quote_viewer_role = "buyer" if client_view else "manager"
+         row["next_step"] = resolve_quote_next_step(
+             quote_request=quote_request,
+@@ -1493,7 +1515,9 @@ class ClientTrackedJobsView(BaseRoleDetailView):
+     allowed_roles = (CANONICAL_CLIENT_ROLE,)
+ 
+     def get(self, request):
+-        results = buyer_tracked_jobs(user=request.user)
++        results = buyer_tracked_jobs(
++            user=request.user, history=str(request.query_params.get("history") or "") in {"1", "true"}
++        )
+         return Response({"role": "client", "count": len(results), "results": results})
+ 
+ 
+@@ -1993,9 +2017,11 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
+             base_price = Decimal(str(existing_split.production_cost if existing_split is not None else latest_response.total))
+             # Re-sending an already surcharged quote must not stack the speed uplift
+             # (and the percent margin must stay anchored to the standard base).
++            # Only a quote that already went out carries the uplift. A newly prepared
++            # price is at standard speed, whatever speed the previous quote had.
+             previous_multiplier = (
+                 Decimal(str(quote_request.speed_multiplier or "1.00"))
+-                if quote_request.speed_tier
++                if quote_request.speed_tier and already_sent_to_client
+                 else Decimal("1.00")
+             )
+             if previous_multiplier > 0 and previous_multiplier != Decimal("1.00"):
+@@ -2005,7 +2031,10 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
+                 # The manager already prepared this price. Sending it to the
+                 # client must keep that exact margin: defaulting to 75% here
+                 # silently rewrote a 100% quote back to 75% at send time.
+-                gross_margin_amount = Decimal(str(existing_split.gross_margin or "0")).quantize(Decimal("0.01"))
++                # The margin was enlarged with the production cost, so it goes back too.
++                gross_margin_amount = (
++                    Decimal(str(existing_split.gross_margin or "0")) / max(previous_multiplier, Decimal("1.00"))
++                ).quantize(Decimal("0.01"))
+             elif gross_margin_type == "fixed":
+                 try:
+                     validate_partner_markup_amount(
+@@ -2055,6 +2084,23 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
+             except ValidationError as exc:
+                 # Audit #6: policy cap / margin floor is a client error, not a 500.
+                 return Response({"detail": exc.messages[0] if exc.messages else str(exc)}, status=400)
++        # A price prepared for another quantity changes the order when it is sent, not
++        # before: until then the client can still accept the earlier offer as it stood.
++        # Every check that can refuse this send, and the lookup of the old price, comes first.
++        revised_quantity = _dashboard_int((latest_response.response_snapshot or {}).get("revised_quantity"))
++        if revised_quantity:
++            apply_revised_quantity(
++                quote_request=quote_request,
++                quote=latest_response,
++                request_snapshot=request_snapshot,
++                quantity=revised_quantity,
++            )
++        if speed_option is None and quote_request.speed_tier:
++            # Sent without a speed means standard. Without this the request keeps the
++            # tier of an earlier quote: a due date and an uplift nobody is paying for.
++            standard_option = select_speed_option(options=speed_options, tier_key="standard")
++            if standard_option is not None:
++                apply_speed_selection(quote_request=quote_request, option=standard_option)
+         speed_offer_rows = build_speed_offer_rows(
+             options=speed_options,
+             gross_margin_type=gross_margin_type,
+@@ -2494,6 +2540,7 @@ class PartnerAssignedRequestQuoteCreateView(ManagerCapablePartnerQuoteView):
+                 pricing_snapshot=serializer.validated_data["pricing_snapshot"],
+                 partner_markup=serializer.validated_data["partner_markup"],
+                 note=str(request.data.get("note") or "").strip(),
++                quantity=serializer.validated_data.get("quantity"),
+             )
+         except ValueError as exc:
+             raise serializers.ValidationError({"detail": str(exc)}) from exc
+diff --git a/api/quote_views.py b/api/quote_views.py
+index 94162a7..a376377 100644
+--- a/api/quote_views.py
++++ b/api/quote_views.py
+@@ -70,14 +70,19 @@ from .quote_serializers import (
+ 
+ 
+ def _create_request_message(*, quote_request, sender=None, sender_role="system", message_kind="note", body="", quote=None, metadata=None):
+-    recipient = quote_request.created_by if sender_role == "shop" else quote_request.shop.owner
+-    recipient_role = (
+-        QuoteRequestMessage.RecipientRole.CLIENT
+-        if sender_role == "shop"
+-        else QuoteRequestMessage.RecipientRole.SHOP_OWNER
+-    )
++    # A managed request has a print manager and usually no shop. The client deals
++    # with that manager, so that is who hears about it.
++    manager = quote_request.assigned_manager or quote_request.created_by_manager
++    if sender_role == "shop":
++        recipient, recipient_role = quote_request.created_by, QuoteRequestMessage.RecipientRole.CLIENT
++    elif manager is not None:
++        recipient, recipient_role = manager, QuoteRequestMessage.RecipientRole.MANAGER
++    else:
++        recipient = getattr(quote_request.shop, "owner", None)
++        recipient_role = QuoteRequestMessage.RecipientRole.SHOP_OWNER
+     message_type = QuoteRequestMessage.MessageType.SYSTEM_NOTICE
+-    if sender_role == "client" and message_kind == "status" and not quote:
++    cancelled = (metadata or {}).get("status") == QuoteStatus.CANCELLED
++    if sender_role == "client" and message_kind == "status" and not quote and not cancelled:
+         message_type = QuoteRequestMessage.MessageType.QUOTE_REQUEST_CREATED
+     elif sender_role == "shop" and message_kind == "question":
+         message_type = QuoteRequestMessage.MessageType.QUOTE_QUESTION
+diff --git a/api/test_chat_contacts.py b/api/test_chat_contacts.py
+new file mode 100644
+index 0000000..eb2bb55
+--- /dev/null
++++ b/api/test_chat_contacts.py
+@@ -0,0 +1,226 @@
++"""Chat contacts, presence, and who the client's quote messages go to."""
++
++from datetime import timedelta
++from decimal import Decimal
++
++from django.core.cache import cache
++from django.test import TestCase, override_settings
++from django.utils import timezone
++from rest_framework.test import APIClient
++
++from accounts.models import User, UserProfile
++from accounts.presence import ONLINE_SECONDS, _key
++from api.workflow_serializers import QuoteResponseReadSerializer
++from jobs.choices import ManagedJobStatus
++from jobs.models import JobEvent, ManagedJob
++from notifications.models import Notification
++from pricing.services.platform_fee_policy import create_quote_financial_split
++from quotes.choices import QuoteOfferStatus
++from quotes.models import Quote, QuoteRequest, QuoteRequestMessage
++from services.pricing.spec_title import _finishing_label
++from shops.models import Shop
++
++
++@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
++class ChatContactsTests(TestCase):
++    def setUp(self):
++        cache.clear()
++        self.buyer = User.objects.create_user(
++            email="chat-client@example.com", password="pass", role=User.Role.CLIENT, name="Wanjiku Buyer"
++        )
++        self.manager = User.objects.create_user(
++            email="chat-manager@example.com", password="pass", role=User.Role.PARTNER, name="Amina Manager"
++        )
++        UserProfile.objects.update_or_create(
++            user=self.manager,
++            defaults={"manager_verified": True, "broker_profile_active": True, "avatar": "avatars/amina.png"},
++        )
++        UserProfile.objects.update_or_create(user=self.buyer, defaults={"avatar": "avatars/wanjiku.png"})
++        self.printer = User.objects.create_user(
++            email="chat-printer@example.com", password="pass", role=User.Role.PRODUCTION, name="Press Owner"
++        )
++        self.outsider = User.objects.create_user(
++            email="chat-outsider@example.com", password="pass", role=User.Role.CLIENT, name="Other Buyer"
++        )
++        self.shop = Shop.objects.create(owner=self.printer, name="Mwangaza Press", slug="chat-press", is_active=True)
++        self.quote_request = QuoteRequest.objects.create(
++            created_by=self.buyer,
++            assigned_manager=self.manager,
++            status="quoted",
++            customer_name="Wanjiku Buyer",
++            customer_email="chat-client@example.com",
++            request_snapshot={"request_details": {"speed": "faster", "delivery_location": "Westlands"}},
++        )
++        self.quote = Quote.objects.create(
++            quote_request=self.quote_request,
++            shop=self.shop,
++            created_by=self.manager,
++            status=QuoteOfferStatus.SENT,
++            total=Decimal("1200.00"),
++            sent_at=timezone.now(),
++        )
++
++    def api(self, user):
++        client = APIClient()
++        client.force_authenticate(user)
++        client.defaults["HTTP_HOST"] = "localhost"
++        return client
++
++    def contacts(self, user):
++        response = self.api(user).get("/api/me/contacts/")
++        self.assertEqual(response.status_code, 200)
++        return response.data["contacts"]
++
++    def reply(self, text="Could we do 800 cards instead?"):
++        return self.api(self.buyer).post(
++            f"/api/client/responses/{self.quote.id}/reply/",
++            {"message_type": "client_change_request", "message": text},
++            format="json",
++        )
++
++    def test_signed_out_is_refused(self):
++        self.assertIn(APIClient().get("/api/me/contacts/", HTTP_HOST="localhost").status_code, (401, 403))
++
++    def test_polling_marks_a_person_online_and_silence_marks_them_away(self):
++        key = f"quote:{self.quote_request.id}"
++        self.assertFalse(self.contacts(self.buyer)[key]["online"])
++        self.assertIsNone(self.contacts(self.buyer)[key]["last_seen_at"])
++        self.assertEqual(self.api(self.manager).get("/api/me/changes/").status_code, 200)
++        self.assertTrue(self.contacts(self.buyer)[key]["online"])
++        cache.set(_key(self.manager.pk), (timezone.now() - timedelta(seconds=ONLINE_SECONDS + 5)).isoformat())
++        contact = self.contacts(self.buyer)[key]
++        self.assertFalse(contact["online"])
++        self.assertIsNotNone(contact["last_seen_at"])
++
++    def test_manager_sees_first_name_and_no_photo_until_the_client_pays(self):
++        contact = self.contacts(self.manager)[f"quote:{self.quote_request.id}"]
++        self.assertEqual(contact["name"], "Wanjiku")
++        self.assertEqual(contact["avatar_url"], "")
++        ManagedJob.objects.create(
++            title="Cards",
++            client=self.buyer,
++            broker=self.manager,
++            assigned_shop=self.shop,
++            source_quote_request=self.quote_request,
++            status=ManagedJobStatus.PAYMENT_CONFIRMED,
++            payment_status="confirmed",
++        )
++        contact = self.contacts(self.manager)[f"quote:{self.quote_request.id}"]
++        self.assertEqual(contact["name"], "Wanjiku Buyer")
++        self.assertIn("wanjiku.png", contact["avatar_url"])
++
++    def test_printer_and_client_never_see_each_other(self):
++        job = ManagedJob.objects.create(
++            title="Cards",
++            client=self.buyer,
++            broker=self.manager,
++            assigned_shop=self.shop,
++            status=ManagedJobStatus.PAYMENT_CONFIRMED,
++        )
++        self.assertEqual({row["name"] for row in self.contacts(self.printer).values()}, {"Amina Manager"})
++        self.assertEqual({row["name"] for row in self.contacts(self.buyer).values()}, {"Amina Manager"})
++        self.assertIn(f"job:{job.id}:printer", self.contacts(self.manager))
++        self.assertEqual(self.contacts(self.outsider), {})
++
++    def test_change_request_reaches_the_manager_and_not_the_shop(self):
++        self.assertEqual(self.reply().status_code, 201)
++        message = QuoteRequestMessage.objects.get(conversation_type="client_change_request")
++        self.assertEqual(message.recipient, self.manager)
++        note = Notification.objects.get(user=self.manager, notification_type=Notification.BUYER_CLARIFICATION_SENT)
++        self.assertEqual((note.object_type, note.object_id), ("quote_request", self.quote_request.id))
++        self.assertFalse(Notification.objects.filter(user=self.printer).exists())
++
++    def test_change_request_still_reaches_the_shop_without_a_manager(self):
++        QuoteRequest.objects.filter(pk=self.quote_request.pk).update(assigned_manager=None)
++        self.assertEqual(self.reply().status_code, 201)
++        self.assertTrue(Notification.objects.filter(user=self.printer).exists())
++
++    def test_conversation_survives_a_new_price_and_stays_private(self):
++        self.reply("Could we do 800 cards instead?")
++        self.quote.client_quote_status = "superseded"
++        self.quote.status = QuoteOfferStatus.REVISED
++        self.quote.save()
++        newer = Quote.objects.create(
++            quote_request=self.quote_request, shop=self.shop, created_by=self.manager,
++            status=QuoteOfferStatus.SENT, total=Decimal("1400.00"), sent_at=timezone.now(), revision_number=2,
++        )
++
++        def texts(user):
++            context = {"request": type("Request", (), {"user": user})()}
++            return [row["message"] for row in QuoteResponseReadSerializer(newer, context=context).data["conversation"]]
++
++        self.assertEqual(texts(self.buyer), ["Could we do 800 cards instead?"])
++        self.assertEqual(texts(self.manager), ["Could we do 800 cards instead?"])
++        self.assertEqual(texts(self.printer), [])
++
++    def test_withdrawing_a_managed_request_works_and_tells_the_manager(self):
++        self.quote_request.shop = None
++        self.quote_request.save()
++        client = self.api(self.buyer)
++        with self.captureOnCommitCallbacks(execute=True):
++            response = client.post(f"/api/quote-requests/{self.quote_request.id}/cancel/", {}, format="json")
++        self.assertEqual(response.status_code, 200, response.data)
++        self.quote_request.refresh_from_db()
++        self.assertEqual(self.quote_request.status, "cancelled")
++        self.assertTrue(
++            Notification.objects.filter(user=self.manager, template_key="quote_request_cancelled").exists()
++        )
++        row = self.api(self.manager).get(f"/api/dashboard/partner/quotes/{self.quote_request.id}/").data["quote"]
++        self.assertEqual((row["status"], row["status_label"]), ("cancelled", "Withdrawn"))
++
++    def test_unread_quote_messages_are_counted_and_cleared(self):
++        key = f"quote:{self.quote_request.id}"
++        self.reply()
++        self.reply("And matt lamination?")
++        self.assertEqual(self.contacts(self.manager)[key]["unread"], 2)
++        self.assertEqual(self.contacts(self.buyer)[key]["unread"], 0)
++        url = f"/api/quote-requests/{self.quote_request.id}/messages/read/"
++        self.assertEqual(self.api(self.outsider).post(url).data, {"marked_read": 0})
++        self.assertEqual(self.api(self.manager).post(url).data, {"marked_read": 2})
++        self.assertEqual(self.contacts(self.manager)[key]["unread"], 0)
++
++    def test_accepting_does_not_tell_the_shop_the_client_price(self):
++        create_quote_financial_split(
++            quote=self.quote, production_cost=Decimal("960.00"), broker_client_price=Decimal("1200.00")
++        )
++        response = self.api(self.buyer).post(f"/api/client/responses/{self.quote.id}/accept/")
++        self.assertEqual(response.status_code, 200, response.data)
++        accepted = QuoteRequestMessage.objects.filter(
++            message_type=QuoteRequestMessage.MessageType.QUOTE_ACCEPTED, direction="inbound"
++        )
++        self.assertEqual([row.recipient for row in accepted], [self.manager])
++
++    def test_manager_sees_the_speed_and_delivery_area_the_client_asked_for(self):
++        url = f"/api/dashboard/partner/quotes/{self.quote_request.id}/"
++        self.assertEqual(
++            self.api(self.manager).get(url).data["quote"]["client_request"],
++            {"speed": "faster", "delivery_location": "Westlands", "notes": "", "quantity": None},
++        )
++
++    def test_decline_reaches_the_manager_and_not_the_shop(self):
++        response = self.api(self.buyer).post(
++            f"/api/client/responses/{self.quote.id}/reject/", {"reason": "too_expensive", "message": "Too much"}, format="json"
++        )
++        self.assertEqual(response.status_code, 200, response.data)
++        message = QuoteRequestMessage.objects.get(message_type=QuoteRequestMessage.MessageType.QUOTE_REJECTED)
++        self.assertEqual(message.recipient, self.manager)
++        self.assertFalse(QuoteRequestMessage.objects.filter(recipient=self.printer).exists())
++
++    def test_job_history_never_names_the_printer_to_the_client(self):
++        job = ManagedJob.objects.create(
++            title="Cards", client=self.buyer, broker=self.manager, assigned_shop=self.shop,
++            status=ManagedJobStatus.IN_PRODUCTION, payment_status="confirmed",
++        )
++        for actor in (self.printer, self.manager):
++            JobEvent.objects.create(managed_job=job, event="printing_started", actor=actor, actor_role="printer" if actor == self.printer else "manager")
++        response = self.api(self.buyer).get(f"/api/managed-jobs/{job.id}/card/")
++        self.assertEqual(response.status_code, 200)
++        names = {item["actor"]["name"] for item in response.data["jobs"][0]["thread"]}
++        self.assertNotIn("Press Owner", names)
++        self.assertIn("Amina Manager", names)
++
++
++class FinishingLabelTests(TestCase):
++    def test_no_finishing_is_left_out_of_the_label(self):
++        self.assertEqual(_finishing_label("none", "business_card"), "")
++        self.assertEqual(_finishing_label(["none", "matt_lamination"], "business_card"), "matt lamination")
+diff --git a/api/test_quote_revision_pricing.py b/api/test_quote_revision_pricing.py
+new file mode 100644
+index 0000000..025ca97
+--- /dev/null
++++ b/api/test_quote_revision_pricing.py
+@@ -0,0 +1,158 @@
++"""Re-pricing a quote: the price prepared is the price sent, and the order follows its quantity."""
++
++from decimal import Decimal
++
++from django.test import TestCase, override_settings
++from rest_framework.test import APIClient
++
++from accounts.models import User, UserProfile
++from pricing.models import SpeedTier
++from quotes.choices import QuoteStatus
++from quotes.models import QuoteRequest
++from shops.models import Shop
++
++
++@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
++class QuoteRevisionPricingTests(TestCase):
++    def setUp(self):
++        self.manager = User.objects.create_user(
++            email="revise-manager@example.com", password="pass", role=User.Role.PARTNER, name="Amina Manager"
++        )
++        UserProfile.objects.update_or_create(
++            user=self.manager, defaults={"manager_verified": True, "broker_profile_active": True}
++        )
++        self.buyer = User.objects.create_user(
++            email="revise-client@example.com", password="pass", role=User.Role.CLIENT, name="Wanjiku Buyer"
++        )
++        owner = User.objects.create_user(email="revise-shop@example.com", password="pass", role=User.Role.PRODUCTION)
++        self.shop = Shop.objects.create(owner=owner, name="Mwangaza Press", slug="revise-press", is_active=True)
++        for key, multiplier, order in (("standard", "1.000", 10), ("faster", "1.750", 20)):
++            SpeedTier.objects.update_or_create(
++                key=key,
++                defaults={
++                    "label": key.title(),
++                    "multiplier": Decimal(multiplier),
++                    "target_turnaround_hours": {"default": 48 if key == "standard" else 24},
++                    "sort_order": order,
++                },
++            )
++        self.request = QuoteRequest.objects.create(
++            created_by=self.buyer,
++            assigned_manager=self.manager,
++            status=QuoteStatus.SUBMITTED,
++            customer_name="Wanjiku Buyer",
++            request_snapshot={"calculator_inputs": {"product_type": "business_card", "quantity": 700}},
++        )
++        self.item = self.request.items.create(item_type="CUSTOM", title="Business Cards", quantity=700)
++
++    def api(self, user):
++        client = APIClient()
++        client.force_authenticate(user)
++        client.defaults["HTTP_HOST"] = "localhost"
++        return client
++
++    def allow_faster(self):
++        response = self.api(self.shop.owner).post(
++            "/api/pricing/shop-speed-settings/",
++            {"shop": self.shop.id, "tiers": [{"key": "faster", "enabled": True, "hours": 24}]},
++            format="json",
++        )
++        self.assertEqual(response.status_code, 200, response.data)
++
++    def prepare(self, production, quantity=None, priced_quantity=None):
++        body = {
++            "shop": self.shop.id,
++            "pricing_snapshot": {
++                "currency": "KES",
++                "selected_shops": [
++                    {
++                        "id": self.shop.id,
++                        "slug": self.shop.slug,
++                        "preview": {"quantity": priced_quantity or quantity or 700, "totals": {"subtotal": production, "grand_total": production}},
++                    }
++                ],
++            },
++            "markup_pct": "25",
++        }
++        if quantity:
++            body["quantity"] = quantity
++        return self.api(self.manager).post(f"/api/dashboard/partner/quotes/{self.request.id}/prepare/", body, format="json")
++
++    def send(self, **body):
++        response = self.api(self.manager).post(
++            f"/api/dashboard/partner/quotes/{self.request.id}/send-to-client/", body, format="json"
++        )
++        self.assertEqual(response.status_code, 200, response.data)
++        self.request.refresh_from_db()
++        return Decimal(response.data["pricing"]["final_client_price"])
++
++    def test_a_new_price_after_a_faster_quote_is_sent_as_prepared(self):
++        self.allow_faster()
++        prepared = Decimal(self.prepare("4000.00").data["manager_total_to_client"])
++        self.assertGreater(self.send(speed_tier="faster"), prepared)
++        self.assertEqual(self.request.speed_tier, "faster")
++        again = Decimal(self.prepare("4000.00").data["manager_total_to_client"])
++        self.assertEqual(again, prepared)
++        self.assertEqual(self.send(), prepared)
++        self.assertEqual(self.request.speed_tier, "standard")
++        self.assertEqual(self.request.speed_multiplier, Decimal("1.00"))
++
++    def test_sending_the_same_faster_quote_twice_does_not_stack_the_uplift(self):
++        self.allow_faster()
++        self.prepare("4000.00")
++        first = self.send(speed_tier="faster")
++        self.assertEqual(self.send(speed_tier="faster"), first)
++
++    def test_new_quantity_changes_the_order_only_when_the_price_is_sent(self):
++        self.prepare("4000.00")
++        self.send()
++        old_quote = self.request.quotes.get(client_quote_status="sent")
++        response = self.prepare("4500.00", quantity=800)
++        self.assertEqual(response.status_code, 201, response.data)
++        self.item.refresh_from_db()
++        self.request.refresh_from_db()
++        self.assertEqual((self.item.quantity, self.request.request_snapshot["calculator_inputs"]["quantity"]), (700, 700))
++        self.send()
++        self.item.refresh_from_db()
++        self.assertEqual((self.item.quantity, self.request.request_snapshot["calculator_inputs"]["quantity"]), (800, 800))
++        accept = self.api(self.buyer).post(f"/api/client/responses/{old_quote.id}/accept/")
++        self.assertEqual(accept.status_code, 400)
++        row = self.api(self.manager).get(f"/api/dashboard/partner/quotes/{self.request.id}/").data["quote"]
++        self.assertEqual(row["client_request"]["quantity"], 800)
++
++    def test_a_refused_send_leaves_the_order_and_the_old_offer_alone(self):
++        self.prepare("4000.00")
++        self.send()
++        old_quote = self.request.quotes.get(client_quote_status="sent")
++        self.prepare("4500.00", quantity=800)
++        refused = self.api(self.manager).post(
++            f"/api/dashboard/partner/quotes/{self.request.id}/send-to-client/", {"speed_tier": "faster"}, format="json"
++        )
++        self.assertEqual(refused.status_code, 400)  # this shop does not offer "faster"
++        self.item.refresh_from_db()
++        self.request.refresh_from_db()
++        old_quote.refresh_from_db()
++        self.assertEqual((self.item.quantity, self.request.request_snapshot["calculator_inputs"]["quantity"]), (700, 700))
++        self.assertEqual(old_quote.client_quote_status, "sent")
++
++    def test_the_client_is_told_the_old_and_new_price_when_the_quantity_changes(self):
++        self.prepare("4000.00")
++        old = self.send()
++        self.prepare("4500.00", quantity=800)
++        new = self.send()
++        self.assertTrue(self.request.price_updated)
++        self.assertEqual((self.request.price_updated_old_total, self.request.price_updated_new_total), (old, new))
++        # Accepting needs the client's confirmation of the change, and says so.
++        url = f"/api/client/responses/{self.request.quotes.get(client_quote_status='sent').id}"
++        refused = self.api(self.buyer).post(f"{url}/accept/")
++        self.assertEqual((refused.status_code, refused.data["code"]), (400, "change_not_acknowledged"))
++        self.assertEqual(self.api(self.buyer).post(f"{url}/acknowledge/").status_code, 200)
++        self.assertEqual(self.api(self.buyer).post(f"{url}/accept/").status_code, 200)
++
++    def test_quantity_must_be_the_one_that_was_priced(self):
++        response = self.prepare("4000.00", quantity=800, priced_quantity=700)
++        self.assertEqual(response.status_code, 400)
++
++    def test_several_items_cannot_share_one_new_quantity(self):
++        self.request.items.create(item_type="CUSTOM", title="Flyers", quantity=100)
++        self.assertEqual(self.prepare("4000.00", quantity=800).status_code, 400)
+diff --git a/api/urls.py b/api/urls.py
+index 6c14c3e..a557ea7 100644
+--- a/api/urls.py
++++ b/api/urls.py
+@@ -4,13 +4,14 @@ API URL configuration with DRF routers.
+ from django.urls import path, include
+ from rest_framework.routers import DefaultRouter
+ 
+-from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
++from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
+ from .workflow_views import GuestQuoteRequestView
+ from .seo_views import (
+     SEOProductDetailView,
+     SEOProductsView,
+     SEORoutesView,
+ )
++from jobs.problem_views import ManagedJobProblemView
+ from jobs.views import (
+     JobFileApproveView,
+     JobFileDownloadView,
+@@ -407,6 +408,7 @@ urlpatterns = [
+     path("managed-jobs/<int:pk>/files/proofs/", ManagedJobProofUploadView.as_view(), name="managed-job-proof-upload"),
+     path("managed-jobs/<int:pk>/reorder/", ManagedJobReorderView.as_view(), name="managed-job-reorder"),
+     path("managed-jobs/<int:pk>/delivery/mark-delivered/", ManagedJobDeliverView.as_view(), name="managed-job-mark-delivered"),
++    path("managed-jobs/<int:pk>/problem/", ManagedJobProblemView.as_view(), name="managed-job-problem"),
+     path("managed-jobs/<int:pk>/delivery/confirm/", ManagedJobConfirmCompletionView.as_view(), name="managed-job-confirm-completion"),
+     path("managed-jobs/<int:pk>/events/", JobStatusEventListView.as_view(), name="managed-job-events"),
+     path(
+@@ -475,6 +477,8 @@ urlpatterns = [
+     path("profiles/<int:pk>/", views.ProfileDetailView.as_view(), name="profile-detail"),
+     path("me/attention/", attention_views.AttentionCountsView.as_view(), name="me-attention"),
+     path("me/changes/", changes_views.MeChangesView.as_view(), name="me-changes"),
++    path("me/contacts/", chat_views.MeContactsView.as_view(), name="me-contacts"),
++    path("quote-requests/<int:pk>/messages/read/", chat_views.QuoteMessagesReadView.as_view(), name="quote-request-messages-read"),
+     path("me/notifications/", include(notifications_router.urls)),
+     path("", include(client_messages_router.urls)),
+     path("", include(shop_messages_router.urls)),
+diff --git a/api/workflow_serializers.py b/api/workflow_serializers.py
+index 38d550a..a5ab3c4 100644
+--- a/api/workflow_serializers.py
++++ b/api/workflow_serializers.py
+@@ -775,6 +775,9 @@ class PartnerAssignedQuoteCreateSerializer(serializers.Serializer):
+     pricing_snapshot = serializers.JSONField()
+     markup_pct = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal("0.00"))
+ 
++    # Given when the manager priced another quantity than the client first asked for.
++    quantity = serializers.IntegerField(required=False, allow_null=True, min_value=1)
++
+     def validate(self, attrs):
+         pricing_snapshot = attrs.get("pricing_snapshot")
+         if not isinstance(pricing_snapshot, dict):
+@@ -807,6 +810,9 @@ class PartnerAssignedQuoteCreateSerializer(serializers.Serializer):
+             validate_partner_markup_amount(base_price=production_amount, markup_amount=markup_amount)
+         except ValueError as exc:
+             raise serializers.ValidationError({"markup_pct": [str(exc)]})
++        priced_quantity = _as_dict(preview).get("quantity")
++        if attrs.get("quantity") and priced_quantity and str(priced_quantity) != str(attrs["quantity"]):
++            raise serializers.ValidationError({"quantity": ["This price is for another quantity. Refresh the prices."]})
+         attrs["partner_markup"] = markup_amount
+         return attrs
+ 
+@@ -1682,7 +1688,21 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
+         return self._whatsapp_handoff(obj).get("label", "")
+ 
+     def get_conversation(self, obj):
+-        messages = obj.messages.select_related("sender").order_by("created_at", "id")
++        messages = obj.messages.all()
++        quote_request = obj.quote_request
++        user_id = getattr(getattr(self.context.get("request"), "user", None), "id", None)
++        if quote_request.assigned_manager_id and user_id in {
++            quote_request.created_by_id,
++            quote_request.on_behalf_of_id,
++            quote_request.assigned_manager_id,
++        }:
++            # A client and their manager have one conversation. Every new price is a
++            # new quote, and the messages about the earlier ones must not disappear.
++            # A quote that is still being prepared stays the manager's own business.
++            messages = QuoteRequestMessage.objects.filter(quote_request=quote_request, quote__isnull=False).exclude(
++                quote__status=QuoteOfferStatus.PENDING
++            )
++        messages = messages.select_related("sender").order_by("created_at", "id")
+         return QuoteConversationMessageSerializer(
+             messages, many=True, context=self.context
+         ).data
+diff --git a/api/workflow_views.py b/api/workflow_views.py
+index 524aa09..8a23c54 100644
+--- a/api/workflow_views.py
++++ b/api/workflow_views.py
+@@ -680,6 +680,19 @@ def _resolve_or_bootstrap_rate_card_shop(*, request, shop_slug: str | None = Non
+     return _create_shop_from_rate_card_draft(user=request.user, shop_details=shop_details or {}), True
+ 
+ 
++def _client_counterpart(quote: Quote):
++    """Who hears from the client about a quote: their print manager when there is one.
++
++    The shop behind a managed quote must not be told about it. The client deals
++    with the manager, and the client's price is not the shop's business.
++    """
++    quote_request = quote.quote_request
++    manager = quote_request.assigned_manager or quote_request.created_by_manager
++    if manager is not None:
++        return manager, QuoteRequestMessage.RecipientRole.MANAGER
++    return quote.shop.owner, QuoteRequestMessage.RecipientRole.SHOP_OWNER
++
++
+ def _create_conversation_message(
+     *,
+     quote_request: QuoteRequest,
+@@ -2443,8 +2456,19 @@ class ClientResponseAcceptView(APIView):
+         quote_request = quote.quote_request
+         if quote_request.status in (QuoteStatus.REJECTED, QuoteStatus.CANCELLED, QuoteStatus.EXPIRED, QuoteStatus.CLOSED):
+             return Response({"detail": "This request can no longer be accepted."}, status=status.HTTP_400_BAD_REQUEST)
++        # accept_quote_for_payment refuses this too, but by then the messages are sent.
++        if quote_request.price_updated or quote_request.date_updated:
++            changed = "price" if quote_request.price_updated else "ready date"
++            return Response(
++                {
++                    "detail": f"Your manager changed the {changed}. Please confirm the change before you accept.",
++                    "code": "change_not_acknowledged",
++                },
++                status=status.HTTP_400_BAD_REQUEST,
++            )
+ 
+         now = timezone.now()
++        counterpart, counterpart_role = _client_counterpart(quote)
+         with transaction.atomic():
+             quote.status = QuoteOfferStatus.ACCEPTED
+             quote.accepted_at = now
+@@ -2499,17 +2523,17 @@ class ClientResponseAcceptView(APIView):
+                 quote_request=quote_request,
+                 quote=quote,
+                 sender=request.user,
+-                recipient=quote.shop.owner,
+-                recipient_email=getattr(quote.shop.owner, "email", ""),
++                recipient=counterpart,
++                recipient_email=getattr(counterpart, "email", ""),
+                 sender_role=QuoteRequestMessage.SenderRole.CLIENT,
+-                recipient_role=QuoteRequestMessage.RecipientRole.SHOP_OWNER,
++                recipient_role=counterpart_role,
+                 message_kind=QuoteRequestMessage.MessageKind.STATUS,
+                 message_type=QuoteRequestMessage.MessageType.QUOTE_ACCEPTED,
+                 direction=QuoteRequestMessage.Direction.INBOUND,
+                 subject="Quote accepted by your client",
+                 body="Your quote was accepted in Printy.",
+                 metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
+-                send_email_copy=bool(getattr(quote.shop.owner, "email", "")),
++                send_email_copy=bool(getattr(counterpart, "email", "")),
+                 create_failure_notice=True,
+             )
+             create_quote_message(
+@@ -2563,6 +2587,7 @@ class ClientResponseRejectView(APIView):
+             return Response({"detail": "Accepted quotes cannot be rejected."}, status=status.HTTP_400_BAD_REQUEST)
+ 
+         now = timezone.now()
++        counterpart, counterpart_role = _client_counterpart(quote)
+         quote.status = QuoteOfferStatus.REJECTED
+         quote.rejected_at = now
+         quote.rejection_reason = serializer.validated_data["reason"]
+@@ -2594,17 +2619,17 @@ class ClientResponseRejectView(APIView):
+             quote_request=quote.quote_request,
+             quote=quote,
+             sender=request.user,
+-            recipient=quote.shop.owner,
+-            recipient_email=getattr(quote.shop.owner, "email", ""),
++            recipient=counterpart,
++            recipient_email=getattr(counterpart, "email", ""),
+             sender_role=QuoteRequestMessage.SenderRole.CLIENT,
+-            recipient_role=QuoteRequestMessage.RecipientRole.SHOP_OWNER,
++            recipient_role=counterpart_role,
+             message_kind=QuoteRequestMessage.MessageKind.REJECTION,
+             message_type=QuoteRequestMessage.MessageType.QUOTE_REJECTED,
+             direction=QuoteRequestMessage.Direction.INBOUND,
+             subject="Quote rejected by client",
+             body=quote.rejection_message or quote.rejection_reason,
+             metadata={"reason": quote.rejection_reason},
+-            send_email_copy=bool(getattr(quote.shop.owner, "email", "")),
++            send_email_copy=bool(getattr(counterpart, "email", "")),
+             create_failure_notice=True,
+         )
+         from notifications.fanout import emit_event
+@@ -2643,13 +2668,14 @@ class ClientResponseReplyView(APIView):
+             )
+         serializer = ClientResponseReplySerializer(data=request.data)
+         serializer.is_valid(raise_exception=True)
++        counterpart, counterpart_role = _client_counterpart(quote)
+         message_obj = _create_conversation_message(
+             quote_request=quote.quote_request,
+             quote=quote,
+             sender=request.user,
+-            recipient=quote.shop.owner,
++            recipient=counterpart,
+             sender_role=QuoteRequestMessage.SenderRole.CLIENT,
+-            recipient_role=QuoteRequestMessage.RecipientRole.SHOP_OWNER,
++            recipient_role=counterpart_role,
+             subject=serializer.validated_data.get("subject", ""),
+             message=serializer.validated_data["message"],
+             conversation_type=serializer.validated_data["message_type"],
+@@ -2661,13 +2687,13 @@ class ClientResponseReplyView(APIView):
+             proposed_size=serializer.validated_data.get("proposed_size", ""),
+             proposed_finishing=serializer.validated_data.get("proposed_finishing"),
+         )
+-        if quote.shop.owner_id and quote.shop.owner_id != request.user.id:
++        if counterpart is not None and counterpart.id != request.user.id:
+             notify_quote_event(
+-                recipient=quote.shop.owner,
++                recipient=counterpart,
+                 notification_type=Notification.BUYER_CLARIFICATION_SENT,
+                 message=f"The client replied on Request #{quote.quote_request_id}.",
+-                object_type="quote",
+-                object_id=quote.id,
++                object_type="quote_request",
++                object_id=quote.quote_request_id,
+                 actor=request.user,
+             )
+         return Response(
+diff --git a/clients/serializers.py b/clients/serializers.py
+index 5d7cdbd..12e2a2c 100644
+--- a/clients/serializers.py
++++ b/clients/serializers.py
+@@ -93,9 +93,41 @@ def build_link_payload(quote_request, *, otp_verified: bool = False) -> dict:
+     return payload
+ 
+ 
++def build_link_offer(quote_request) -> dict | None:
++    """What the client pays, and any change they have to confirm first (law 2.3 / 6.5).
++
++    Only returned after the OTP: the link alone does not show the price.
++    """
++    from quotes.choices import QuoteOfferStatus
++
++    quote = (
++        quote_request.quotes.filter(
++            status__in=[
++                QuoteOfferStatus.SENT,
++                QuoteOfferStatus.REVISED,
++                QuoteOfferStatus.MODIFIED,
++                QuoteOfferStatus.ACCEPTED,
++            ]
++        )
++        .order_by("-created_at", "-id")
++        .first()
++    )
++    if quote is None or quote.total is None:
++        return None
++    changed = quote_request.price_updated and quote_request.price_updated_old_total != quote.total
++    return {
++        "total": str(quote.total),
++        "price_updated": bool(quote_request.price_updated),
++        "old_total": str(quote_request.price_updated_old_total) if changed else None,
++        "date_updated": bool(quote_request.date_updated),
++        "new_date": _iso(quote_request.date_updated_new) if quote_request.date_updated else None,
++    }
++
++
+ __all__ = [
+     "CreateRequestForClientSerializer",
+     "OtpRequestSerializer",
+     "OtpVerifySerializer",
++    "build_link_offer",
+     "build_link_payload",
+ ]
+diff --git a/clients/test_audit_client_portal_otp.py b/clients/test_audit_client_portal_otp.py
+index 4de8797..bfa5799 100644
+--- a/clients/test_audit_client_portal_otp.py
++++ b/clients/test_audit_client_portal_otp.py
+@@ -91,6 +91,31 @@ class _LinkBase(TestCase):
+         )
+ 
+ 
++class ClientLinkOfferTests(_LinkBase):
++    def verify(self):
++        phone = normalize_phone(PHONE)
++        ClientOtp.objects.all().delete()  # no wait before the next code
++        _challenge, code = request_otp(phone_normalized=phone, quote_request=self.quote_request)
++        return APIClient().post(link_url(self.link.token, "otp/verify/"), {"code": code}, format="json").data
++
++    def test_the_price_is_shown_only_after_the_code(self):
++        opened = APIClient().get(link_url(self.link.token))
++        self.assertNotIn("1600", opened.content.decode())
++        offer = self.verify()["offer"]
++        self.assertEqual((offer["total"], offer["old_total"], offer["price_updated"]), ("1600.00", None, False))
++
++    def test_a_changed_price_is_shown_with_the_old_one_until_it_is_confirmed(self):
++        QuoteRequest.objects.filter(pk=self.quote_request.pk).update(
++            price_updated=True, price_updated_old_total=Decimal("1500.00"), price_updated_new_total=Decimal("1600.00")
++        )
++        reply = self.verify()
++        self.assertEqual((reply["offer"]["old_total"], reply["offer"]["price_updated"]), ("1500.00", True))
++        self.otp_token = reply["otp_token"]
++        self.assertEqual(self.post("acknowledge/", {"acknowledge": "both"}).status_code, 200)
++        offer = self.verify()["offer"]
++        self.assertEqual((offer["old_total"], offer["price_updated"]), (None, False))
++
++
+ # ---------------------------------------------------------------------------
+ # Artwork upload is persisted
+ # ---------------------------------------------------------------------------
+diff --git a/clients/views.py b/clients/views.py
+index d6cd4ea..19e0c81 100644
+--- a/clients/views.py
++++ b/clients/views.py
+@@ -35,6 +35,7 @@ from clients.serializers import (
+     CreateRequestForClientSerializer,
+     OtpRequestSerializer,
+     OtpVerifySerializer,
++    build_link_offer,
+     build_link_payload,
+ )
+ from clients.services import links as link_service
+@@ -417,6 +418,7 @@ class ClientLinkOtpVerifyView(APIView):
+                 "detail": "Phone verified.",
+                 "otp_token": challenge.verified_token,
+                 "expires_at": challenge.expires_at.isoformat(),
++                "offer": build_link_offer(quote_request),
+             }
+         )
+ 
+diff --git a/jobs/assignment_services.py b/jobs/assignment_services.py
+index 010ba3d..6315897 100644
+--- a/jobs/assignment_services.py
++++ b/jobs/assignment_services.py
+@@ -74,6 +74,13 @@ def _ensure_current_status(*, assignment: JobAssignment, allowed: set[str], acti
+     if assignment.status not in allowed:
+         allowed_labels = ", ".join(sorted(allowed))
+         raise ValueError(f"Cannot {action} from '{assignment.status}'. Allowed states: {allowed_labels}.")
++    _ensure_no_dispute(assignment.managed_job)
++
++
++def _ensure_no_dispute(managed_job: ManagedJob) -> None:
++    """An open dispute pauses the job. A step here would also overwrite ``disputed``."""
++    if managed_job.dispute_open or managed_job.status == ManagedJobStatus.DISPUTED:
++        raise ValueError("A dispute is open on this job. Printy decides how it goes on.")
+ 
+ 
+ def _notify_progress(*, assignment: JobAssignment, actor, message: str) -> None:
+@@ -339,6 +346,7 @@ def mark_assignment_completed(*, assignment: JobAssignment, actor=None, note: st
+ @transaction.atomic
+ def report_assignment_issue(*, assignment: JobAssignment, actor=None, note: str = "") -> JobAssignment:
+     managed_job = assignment.managed_job
++    _ensure_no_dispute(managed_job)
+     assignment.operational_snapshot = {
+         **_as_dict(assignment.operational_snapshot),
+         "issue_note": note,
+diff --git a/jobs/buyer_tracking.py b/jobs/buyer_tracking.py
+index a659265..60673c8 100644
+--- a/jobs/buyer_tracking.py
++++ b/jobs/buyer_tracking.py
+@@ -8,6 +8,7 @@ from decimal import Decimal
+ from typing import Any, Iterable
+ 
+ from django.db.models import Q
++from django.db.models.functions import Coalesce
+ from django.utils import timezone
+ from django.utils.dateparse import parse_datetime
+ 
+@@ -64,16 +65,14 @@ _READY_STATUSES = {
+ }
+ 
+ 
+-def tracked_jobs_queryset(*, user, now: datetime | None = None):
+-    now = now or timezone.now()
+-    cutoff = now - timedelta(hours=24)
++def tracked_jobs_queryset(*, user):
++    """Every paid job of this buyer, finished ones included: a buyer can always open their own order."""
+     return (
+         ManagedJob.objects.filter(
+             Q(client=user) | Q(client__isnull=True, created_by=user),
+             payment_status__in=PAID_PAYMENT_STATUSES,
+         )
+         .exclude(status=ManagedJobStatus.CANCELLED)
+-        .filter(Q(delivered_at__isnull=True) | Q(delivered_at__gte=cutoff))
+         .select_related("source_quote_request")
+         .prefetch_related(
+             "assignments",
+@@ -84,13 +83,19 @@ def tracked_jobs_queryset(*, user, now: datetime | None = None):
+     )
+ 
+ 
+-def buyer_tracked_jobs(*, user, now: datetime | None = None) -> list[dict[str, Any]]:
++def buyer_tracked_jobs(*, user, now: datetime | None = None, history: bool = False) -> list[dict[str, Any]]:
++    """The buyer's running jobs. ``history`` adds the ones that ended more than a day ago.
++
++    "Delivered" is recorded when the parcel leaves. Until the buyer has typed the
++    handover code the job is still running, however long the parcel is on its way.
++    """
+     now = now or timezone.now()
+-    rows = [
+-        build_tracked_job(job, now=now)
+-        for job in tracked_jobs_queryset(user=user, now=now)
+-    ]
+-    rows = [row for row in rows if not _delivery_expired(row, now=now)]
++    jobs = tracked_jobs_queryset(user=user)
++    if not history:
++        jobs = jobs.annotate(ended_at=Coalesce("delivered_at", "completed_at", "updated_at")).exclude(
++            status=ManagedJobStatus.COMPLETED, ended_at__lt=now - timedelta(hours=24)
++        )
++    rows = [build_tracked_job(job, now=now) for job in jobs]
+     rows.sort(
+         key=lambda row: (
+             0 if row["is_late"] else 1,
+@@ -297,13 +302,6 @@ def _last_updated_at(*, job: ManagedJob, stages: list[dict[str, Any]]) -> str:
+     return _iso(latest)
+ 
+ 
+-def _delivery_expired(row: dict[str, Any], *, now: datetime) -> bool:
+-    delivered_at = _as_datetime(row.get("_delivered_sort"))
+-    if delivered_at is None:
+-        return False
+-    return delivered_at < now - timedelta(hours=24)
+-
+-
+ def _stage_note(*, current_key: str, finishing_labels: list[str], delivered: bool) -> str:
+     """Plain words for the buyer, e.g. "Being laminated" (never shop identity)."""
+     if delivered:
+diff --git a/jobs/card_projection.py b/jobs/card_projection.py
+index 43d78f8..c5d1922 100644
+--- a/jobs/card_projection.py
++++ b/jobs/card_projection.py
+@@ -39,6 +39,7 @@ from jobs.messaging import (
+     sender_label,
+     visible_messages,
+ )
++from jobs.problems import open_problem
+ from jobs.stage_mapping import canonical_stage_for_job, STAGE_LABELS
+ from jobs.timing import timing_fields
+ from jobs.workflow_projection import build_workflow
+@@ -119,11 +120,15 @@ SAFE_STATUS_EVENTS = {
+     "revision_requested": "Revision requested",
+     "job_delivered": "Delivered",
+     "job_completed": "Completed",
++    "delivery_failed": "Delivery did not succeed",
++    "delivery_rearranged": "New delivery arranged",
+     "issue_raised": "Issue raised",
+     "next_action_performed": "Action recorded",
+     "dispute_resolved": "Dispute resolved",
+ }
+ MANAGER_STATUS_EVENTS = SAFE_STATUS_EVENTS | {
++    "production_resumed": "Production continues",
++    "sent_back_to_print": "Sent back to print again",
+     "payment_confirmed": "Payment confirmed",
+     "settlement_release_ready": "Payout ready",
+     "payout_released_manual": "Payout released",
+@@ -137,6 +142,8 @@ ADMIN_STATUS_EVENTS = MANAGER_STATUS_EVENTS | {
+     "file_replaced": "File replaced",
+ }
+ PRINTER_STATUS_EVENTS = {
++    "production_resumed": "Production continues",
++    "sent_back_to_print": "Sent back to print again",
+     "assignment_status_changed": "Production update",
+     "artwork_confirmation_requested": "Artwork confirmation requested",
+     "artwork_confirmation_approved": "Artwork confirmed",
+@@ -146,6 +153,8 @@ PRINTER_STATUS_EVENTS = {
+     "revision_requested": "Revision requested",
+     "job_delivered": "Delivered",
+     "job_completed": "Completed",
++    "delivery_failed": "Delivery did not succeed",
++    "delivery_rearranged": "New delivery arranged",
+     "issue_raised": "Issue raised",
+     "next_action_performed": "Action recorded",
+     "dispute_resolved": "Dispute resolved",
+@@ -220,7 +229,9 @@ def _safe_actor_name(*, role: str, actor, viewer_role: str, user, job=None) -> s
+     if actor is not None and getattr(actor, "id", None) == getattr(user, "id", None):
+         return "You"
+     if viewer_role == "buyer":
+-        if role == "manager":
++        # Printer events are shown to the buyer as the manager's, so the name has
++        # to be checked too: only the job's own manager is ever named.
++        if role == "manager" and job is not None and getattr(actor, "id", None) == job.broker_id:
+             return getattr(actor, "name", "") or "Your manager"
+         return "Your manager"
+     if viewer_role == "printer":
+@@ -643,6 +654,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
+         "secondary_actions": SECONDARY_ACTIONS[viewer_role],
+         "intake_path": _intake_path(job),
+         "delivery": _delivery_payload(job),
++        "problem": open_problem(job, viewer_role=viewer_role),
+         "ticket": ticket,
+         "attention": attention,
+     }
+diff --git a/jobs/printer_workflow.py b/jobs/printer_workflow.py
+index 7a2d668..b4c626d 100644
+--- a/jobs/printer_workflow.py
++++ b/jobs/printer_workflow.py
+@@ -287,7 +287,7 @@ def build_printer_progress(assignment: JobAssignment, *, now: datetime | None =
+     accepted = _accepted_at(assignment, job)
+     paid = str(job.payment_status or "") in PAID_PAYMENT_STATUSES
+     finished_job = str(job.status or "") in FINISHED_STATUSES
+-    locked = str(assignment.status or "") in LOCKED_ASSIGNMENT_STATUSES
++    locked = _in_dispute(job) or str(assignment.status or "") in LOCKED_ASSIGNMENT_STATUSES
+ 
+     by_stage: dict[str, list[JobEvent]] = {}
+     for event in events:
+@@ -390,7 +390,7 @@ def build_printer_progress(assignment: JobAssignment, *, now: datetime | None =
+         latest_advance
+         and now - latest_advance.occurred_at <= UNDO_WINDOW
+         and not finished_job
+-        and str(assignment.status or "") not in LOCKED_ASSIGNMENT_STATUSES
++        and not locked
+     )
+     undo_expires_at = (
+         latest_advance.occurred_at + UNDO_WINDOW if latest_advance and can_undo else None
+@@ -444,7 +444,15 @@ def _require_paid(job: ManagedJob) -> None:
+         raise PrinterWorkflowError("This job is not paid yet, so it cannot enter production.", status_code=400)
+ 
+ 
++def _in_dispute(job: ManagedJob) -> bool:
++    return bool(job.dispute_open) or str(job.status or "") == ManagedJobStatus.DISPUTED
++
++
+ def _require_not_finished(job: ManagedJob, assignment: JobAssignment) -> None:
++    if _in_dispute(job):
++        raise PrinterWorkflowError(
++            "A dispute is open on this job. Printy decides how it goes on.", status_code=400, code="in_dispute"
++        )
+     if str(job.status or "") in FINISHED_STATUSES:
+         raise PrinterWorkflowError("This job is already finished.", status_code=400)
+     if str(job.status or "") == ManagedJobStatus.CANCELLED:
+@@ -834,11 +842,48 @@ def undo_printer_advance(*, assignment: JobAssignment, actor) -> tuple[JobAssign
+     return assignment, build_printer_progress(assignment, now=timezone.now()), True
+ 
+ 
++def send_back_to_print(*, job: ManagedJob, assignment: JobAssignment | None, actor, note: str) -> None:
++    """The manager rejects the printed work: printing and everything after it is to be done again.
++
++    The log is append-only, so each step gets a correction, as with an undo. The
++    printer starts again at "Start printing"; the artwork check stays done.
++    """
++    if assignment is None:
++        raise PrinterWorkflowError("No print shop is working on this job.", status_code=400)
++    assignment.managed_job = job
++    again = [event for event in _advance_events(job) if event.metadata["printer_stage"] not in {"accept", "artwork_check"}]
++    if not again:
++        raise PrinterWorkflowError("Nothing has been printed on this job yet.", status_code=400)
++    now = timezone.now()
++    for event in again:
++        record_job_event(
++            managed_job=job,
++            stage=event.stage or _canonical_job_stage(str(event.metadata["printer_stage"])),
++            event=JobEvent.CORRECTION,
++            actor=actor,
++            actor_role="manager",
++            source=JobEvent.SOURCE_MANAGER,
++            occurred_at=now,
++            metadata={
++                "revert": True,
++                "printer_stage": event.metadata["printer_stage"],
++                "printer_action": event.metadata.get("printer_action"),
++                "reverted_event_id": event.id,
++                "reason": note,
++            },
++            references=event,
++        )
++    _sync_job_and_assignment(
++        assignment=assignment, job=job, stages=build_printer_progress(assignment, now=now)["stages"]
++    )
++
++
+ __all__ = [
+     "BUDGET_MINUTES",
+     "PrinterWorkflowError",
+     "advance_printer_job",
+     "build_printer_progress",
++    "send_back_to_print",
+     "stage_plan",
+     "undo_printer_advance",
+ ]
+diff --git a/jobs/problem_views.py b/jobs/problem_views.py
+new file mode 100644
+index 0000000..63bdfbc
+--- /dev/null
++++ b/jobs/problem_views.py
+@@ -0,0 +1,49 @@
++"""POST /api/managed-jobs/{id}/problem/  body: {"action": "...", "note": "..."}"""
++
++from __future__ import annotations
++
++from django.shortcuts import get_object_or_404
++from rest_framework import serializers, status
++from rest_framework.permissions import IsAuthenticated
++from rest_framework.response import Response
++from rest_framework.views import APIView
++
++from api.permissions import manager_verification_block
++from jobs.models import ManagedJob
++from jobs.printer_workflow import PrinterWorkflowError
++from jobs.problems import EVENTS, handle_problem, open_problem
++from jobs.views import _is_managed_job_broker
++
++
++class ProblemActionSerializer(serializers.Serializer):
++    action = serializers.ChoiceField(choices=sorted(EVENTS))
++    note = serializers.CharField(max_length=1000, required=False, allow_blank=True, trim_whitespace=True)
++
++
++class ManagedJobProblemView(APIView):
++    """Only the job's own manager, or Printy staff, decides how a job goes on."""
++
++    permission_classes = [IsAuthenticated]
++
++    def post(self, request, pk):
++        job = get_object_or_404(ManagedJob, pk=pk)
++        if not request.user.is_staff:
++            if not _is_managed_job_broker(user=request.user, managed_job=job):
++                return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
++            blocked = manager_verification_block(request.user)
++            if blocked is not None:
++                return blocked
++        serializer = ProblemActionSerializer(data=request.data)
++        serializer.is_valid(raise_exception=True)
++        try:
++            job = handle_problem(
++                job_id=job.id,
++                action=serializer.validated_data["action"],
++                actor=request.user,
++                note=serializer.validated_data.get("note", ""),
++            )
++        except (ValueError, PrinterWorkflowError) as exc:
++            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
++        return Response(
++            {"job_id": job.id, "status": job.status, "problem": open_problem(job, viewer_role="manager")}
++        )
+diff --git a/jobs/problems.py b/jobs/problems.py
+new file mode 100644
+index 0000000..7ff269e
+--- /dev/null
++++ b/jobs/problems.py
+@@ -0,0 +1,131 @@
++"""What the manager can do when a job goes wrong after payment.
++
++The printer can report an issue, but only the manager decides how the job goes
++on: production continues, the work is printed again, or a parcel that did not
++arrive goes out once more. A dispute is a different thing and stays with Printy.
++"""
++
++from __future__ import annotations
++
++from django.db import transaction
++from django.utils import timezone
++
++from jobs.audit_services import record_job_status_event
++from jobs.choices import ManagedJobExceptionStatus, ManagedJobStatus
++from jobs.models import ManagedJob
++
++PRINT_AGAIN_STATUSES = {ManagedJobStatus.FINISHING, ManagedJobStatus.READY}
++
++# action: (history event, notification)
++EVENTS = {
++    "continue": ("production_resumed", "production_resumed"),
++    "print_again": ("sent_back_to_print", "sent_back_to_print"),
++    "delivery_failed": ("delivery_failed", "delivery_failed"),
++    "deliver_again": ("delivery_rearranged", "delivery_rearranged"),
++}
++
++
++def _snapshot(value) -> dict:
++    return value if isinstance(value, dict) else {}
++
++
++def _active_assignment(job: ManagedJob):
++    return job.assignments.filter(reassigned_from__isnull=True).order_by("-id").first()
++
++
++def open_problem(job: ManagedJob, *, viewer_role: str) -> dict | None:
++    """The problem to show on the job card. A buyer only sees one with their delivery."""
++    stored = _snapshot(_snapshot(job.operational_snapshot).get("problem"))
++    if job.exception_status == ManagedJobExceptionStatus.DELIVERY_ISSUE and job.status == ManagedJobStatus.DELIVERED:
++        return {"kind": "delivery", "note": str(stored.get("note") or ""), "at": stored.get("at")}
++    if viewer_role == "buyer":
++        return None
++    if job.exception_status == ManagedJobExceptionStatus.PRODUCTION_ISSUE:
++        reported = _snapshot(getattr(_active_assignment(job), "operational_snapshot", None))
++        return {
++            "kind": "production",
++            "note": str(reported.get("issue_note") or ""),
++            "at": reported.get("issue_reported_at"),
++        }
++    if stored.get("kind") == "print_again" and job.status in {
++        ManagedJobStatus.ASSIGNED,
++        ManagedJobStatus.IN_PRODUCTION,
++        ManagedJobStatus.FINISHING,
++    }:
++        return {"kind": "print_again", "note": str(stored.get("note") or ""), "at": stored.get("at")}
++    return None
++
++
++@transaction.atomic
++def handle_problem(*, job_id: int, action: str, actor, note: str = "") -> ManagedJob:
++    job = ManagedJob.objects.select_for_update(of=("self",)).get(pk=job_id)
++    if job.dispute_open or job.status == ManagedJobStatus.DISPUTED:
++        raise ValueError("A dispute is open on this job. Printy decides how it goes on.")
++    issue = job.exception_status
++
++    if action == "continue":
++        if issue != ManagedJobExceptionStatus.PRODUCTION_ISSUE:
++            raise ValueError("There is no production issue open on this job.")
++        summary = "The manager looked at the issue. Production continues."
++    elif action == "print_again":
++        if job.status not in PRINT_AGAIN_STATUSES:
++            raise ValueError("Only printed work that has not been sent yet can go back to be printed again.")
++        if not note:
++            raise ValueError("Say what has to be corrected.")
++        summary = "The manager sent the work back to be printed again."
++    elif action == "delivery_failed":
++        if job.status != ManagedJobStatus.DELIVERED:
++            raise ValueError("Only a parcel that is on its way can be recorded as not delivered.")
++        if issue == ManagedJobExceptionStatus.DELIVERY_ISSUE:
++            raise ValueError("This delivery is already recorded as unsuccessful.")
++        if not note:
++            raise ValueError("Say what happened with the delivery.")
++        summary = "The delivery did not succeed."
++    elif action == "deliver_again":
++        if job.status != ManagedJobStatus.DELIVERED or issue != ManagedJobExceptionStatus.DELIVERY_ISSUE:
++            raise ValueError("There is no unsuccessful delivery on this job.")
++        summary = "A new delivery is arranged. The handover code stays the same."
++    else:
++        raise ValueError("Unknown action.")
++
++    now = timezone.now()
++    if action in {"print_again", "delivery_failed"}:
++        job.operational_snapshot = {
++            **_snapshot(job.operational_snapshot),
++            "problem": {"kind": action, "note": note, "at": now.isoformat()},
++        }
++    if action == "delivery_failed":
++        job.exception_status = ManagedJobExceptionStatus.DELIVERY_ISSUE
++        job.delivery_issue_flag = True
++    else:
++        if issue == ManagedJobExceptionStatus.PRODUCTION_ISSUE:
++            # Reporting the issue asked for a review. This is that review.
++            job.ops_review_required = False
++        job.exception_status = ManagedJobExceptionStatus.CLEAR
++        job.production_issue_flag = False
++        job.delivery_issue_flag = False
++    job.save(
++        update_fields=[
++            "operational_snapshot",
++            "exception_status",
++            "delivery_issue_flag",
++            "production_issue_flag",
++            "ops_review_required",
++            "updated_at",
++        ]
++    )
++    if action == "print_again":
++        from jobs.printer_workflow import send_back_to_print
++
++        send_back_to_print(job=job, assignment=_active_assignment(job), actor=actor, note=note)
++
++    event_type, notification = EVENTS[action]
++    record_job_status_event(
++        managed_job=job, actor=actor, event_type=event_type, summary=summary, metadata={"note": note}
++    )
++    from notifications.fanout import emit_event
++
++    emit_event(
++        notification, managed_job=job, actor=actor, extra={"cycle": f"{notification}:{job.id}:{now.isoformat()}"}
++    )
++    return job
+diff --git a/jobs/serializers.py b/jobs/serializers.py
+index f4e98be..a198c51 100644
+--- a/jobs/serializers.py
++++ b/jobs/serializers.py
+@@ -453,6 +453,8 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
+         return self.get_production_stage(obj)
+ 
+     def get_next_allowed_actions(self, obj):
++        if obj.managed_job.dispute_open or str(obj.managed_job.status) == "disputed":
++            return []
+         status = str(obj.status or "").lower()
+         if status == "pending":
+             return ["accept", "reject"]
+diff --git a/jobs/services/dispatch.py b/jobs/services/dispatch.py
+index e689504..8234c51 100644
+--- a/jobs/services/dispatch.py
++++ b/jobs/services/dispatch.py
+@@ -51,6 +51,8 @@ def _notify_shop_dispatched(*, managed_job: ManagedJob, target_shop, dispatched_
+ @transaction.atomic
+ def dispatch_job_to_shop(*, managed_job: ManagedJob, dispatched_by, shop=None, notes: str = "") -> JobAssignment:
+     managed_job = ManagedJob.objects.select_for_update(of=("self",)).select_related("source_quote", "assigned_shop").get(pk=managed_job.pk)
++    if managed_job.dispute_open or managed_job.status == ManagedJobStatus.DISPUTED:
++        raise ValidationError("A dispute is open on this job. Printy decides how it goes on.")
+     if managed_job.payment_status != ManagedJobPaymentStatus.CONFIRMED and managed_job.status != ManagedJobStatus.PAYMENT_CONFIRMED:
+         raise ValidationError("Client payment must be confirmed before dispatch.")
+     require_artwork_confirmation_dispatch_ready(managed_job)
+diff --git a/jobs/test_buyer_tracked_jobs.py b/jobs/test_buyer_tracked_jobs.py
+index efd2dea..e0c51a0 100644
+--- a/jobs/test_buyer_tracked_jobs.py
++++ b/jobs/test_buyer_tracked_jobs.py
+@@ -254,11 +254,20 @@ class BuyerTrackedJobsTestCase(TestCase):
+         self.assertEqual(results[0]["estimated_remaining_minutes"], 0)
+         self.assertGreaterEqual(results[0]["overdue_minutes"], 120)
+ 
+-    def test_delivered_job_disappears_after_24_hours(self):
++    def test_a_parcel_on_its_way_stays_until_the_buyer_confirms_it(self):
++        job = self._job(status=ManagedJobStatus.DELIVERED, delivered_at=timezone.now() - timedelta(days=4))
++        self.assertIn(job.managed_reference, [row["job_code"] for row in self._get().json()["results"]])
++        self.assertEqual(self.api_client.get(f"/api/dashboard/client/tracked-jobs/{job.id}/").status_code, 200)
++
++    def test_completed_job_leaves_the_list_after_24_hours_but_not_the_history(self):
+         old = self._job(
+-            status=ManagedJobStatus.DELIVERED,
++            status=ManagedJobStatus.COMPLETED,
+             delivered_at=timezone.now() - timedelta(hours=25),
+         )
++        self.assertNotIn(old.managed_reference, [row["job_code"] for row in self._get().json()["results"]])
++        self.assertEqual(self.api_client.get(f"/api/dashboard/client/tracked-jobs/{old.id}/").status_code, 200)
++        history = self.api_client.get(URL, {"history": "1"}).json()["results"]
++        self.assertIn(old.managed_reference, [row["job_code"] for row in history])
+         recent = self._job(
+             status=ManagedJobStatus.DELIVERED,
+             delivered_at=timezone.now() - timedelta(hours=1),
+diff --git a/jobs/test_job_problems.py b/jobs/test_job_problems.py
+new file mode 100644
+index 0000000..2d471c0
+--- /dev/null
++++ b/jobs/test_job_problems.py
+@@ -0,0 +1,138 @@
++"""The manager handles a problem: production continues, print again, deliver again."""
++
++from accounts.models import UserProfile
++from jobs.choices import JobAssignmentStatus, ManagedJobExceptionStatus, ManagedJobStatus
++from jobs.models import JobAssignment, ManagedJob
++from jobs.printer_workflow import build_printer_progress
++from jobs.test_printer_stage_advance import PrinterStageAdvanceTests as Base
++from notifications.models import Notification
++
++
++class JobProblemTests(Base):
++    # Only the fixtures are shared; the inherited tests already run in their own class.
++    for _name in [name for name in dir(Base) if name.startswith("test_")]:
++        locals()[_name] = None
++    del _name
++
++    def setUp(self):
++        super().setUp()
++        UserProfile.objects.update_or_create(
++            user=self.manager, defaults={"manager_verified": True, "broker_profile_active": True}
++        )
++
++    def _problem(self, job, action, note="", user=None):
++        self.api.force_authenticate(user or self.manager)
++        with self.captureOnCommitCallbacks(execute=True):
++            return self.api.post(f"/api/managed-jobs/{job.id}/problem/", {"action": action, "note": note}, format="json")
++
++    def _card(self, job, user):
++        self.api.force_authenticate(user)
++        return self.api.get(f"/api/managed-jobs/{job.id}/card/").json()["jobs"][0]
++
++    def _printed(self):
++        job = self._job()
++        assignment = self._assignment(job)
++        for _ in range(12):
++            if build_printer_progress(assignment)["next_action"].get("action") in (None, "none", ""):
++                break
++            self.assertEqual(self._post(assignment).status_code, 200)
++            assignment = JobAssignment.objects.get(pk=assignment.pk)
++        job.refresh_from_db()
++        self.assertEqual(job.status, ManagedJobStatus.READY)
++        return job, assignment
++
++    def _keys(self, user):
++        return list(Notification.objects.filter(user=user).values_list("template_key", flat=True))
++
++    def test_print_again_returns_the_job_to_the_printer(self):
++        job, assignment = self._printed()
++        self.assertEqual(self._problem(job, "print_again").status_code, 400)  # a reason is needed
++        response = self._problem(job, "print_again", "Colours too dark on the back")
++        self.assertEqual(response.status_code, 200, response.content)
++        job.refresh_from_db()
++        assignment = JobAssignment.objects.get(pk=assignment.pk)
++        self.assertEqual((job.status, assignment.status), (ManagedJobStatus.ASSIGNED, JobAssignmentStatus.ACCEPTED))
++        self.assertIsNone(job.ready_at)
++        self.assertEqual(build_printer_progress(assignment)["next_action"]["label"], "Start printing")
++        self.assertEqual(self._card(job, self.printer)["problem"]["note"], "Colours too dark on the back")
++        self.assertIsNone(self._card(job, self.buyer)["problem"])
++        self.assertIn("sent_back_to_print", self._keys(self.printer))
++        # The second run goes through every step again, and then nothing is open.
++        for _ in range(8):
++            self._post(assignment)
++        job.refresh_from_db()
++        self.assertEqual(job.status, ManagedJobStatus.READY)
++        self.assertIsNone(self._card(job, self.manager)["problem"])
++
++    def test_reported_issue_is_shown_to_the_manager_and_can_be_closed(self):
++        job = self._job()
++        assignment = self._assignment(job)
++        self._post(assignment)
++        self.api.force_authenticate(self.printer)
++        self.api.post(f"/api/job-assignments/{assignment.id}/report-issue/", {"note": "Paper is late"}, format="json")
++        problem = self._card(job, self.manager)["problem"]
++        self.assertEqual((problem["kind"], problem["note"]), ("production", "Paper is late"))
++        self.assertIsNone(self._card(job, self.buyer)["problem"])
++        self.assertEqual(self._problem(job, "continue").status_code, 200)
++        job.refresh_from_db()
++        self.assertEqual(job.exception_status, ManagedJobExceptionStatus.CLEAR)
++        self.assertFalse(job.production_issue_flag or job.ops_review_required)
++        self.assertIsNone(self._card(job, self.manager)["problem"])
++        self.assertEqual(self._problem(job, "continue").status_code, 400)
++
++    def test_failed_delivery_goes_out_again_with_the_same_code(self):
++        job, _ = self._printed()
++        self.assertEqual(self._problem(job, "delivery_failed", "Nobody home").status_code, 400)
++        self.api.force_authenticate(self.manager)
++        self.api.post(f"/api/managed-jobs/{job.id}/delivery/mark-delivered/", {"handover_code": "ABC234"}, format="json")
++        self.assertEqual(self._problem(job, "delivery_failed", "Nobody home").status_code, 200)
++        self.assertEqual(self._card(job, self.buyer)["problem"]["note"], "Nobody home")
++        self.assertEqual(self._problem(job, "delivery_failed", "Again").status_code, 400)
++        self.assertEqual(self._problem(job, "deliver_again").status_code, 200)
++        self.assertIsNone(self._card(job, self.buyer)["problem"])
++        self.assertIn("delivery_failed", self._keys(self.buyer))
++        self.assertIn("delivery_rearranged", self._keys(self.buyer))
++        self.api.force_authenticate(self.buyer)
++        done = self.api.post(f"/api/managed-jobs/{job.id}/delivery/confirm/", {"handover_code": "ABC234"}, format="json")
++        self.assertEqual(done.status_code, 200, done.content)
++        self.assertEqual(ManagedJob.objects.get(pk=job.pk).status, ManagedJobStatus.COMPLETED)
++
++    def test_nobody_else_decides_and_a_dispute_stops_it(self):
++        job, _ = self._printed()
++        for user in (self.printer, self.buyer, self.other_printer):
++            self.assertEqual(self._problem(job, "print_again", "x", user=user).status_code, 404)
++        ManagedJob.objects.filter(pk=job.pk).update(dispute_open=True)
++        self.assertEqual(self._problem(job, "print_again", "x").status_code, 400)
++
++    def test_a_dispute_pauses_the_printer_until_it_is_resolved(self):
++        job = self._job()
++        assignment = self._assignment(job)
++        self._post(assignment)
++        self.api.force_authenticate(self.buyer)
++        opened = self.api.post(f"/api/managed-jobs/{job.id}/dispute/", {"reason": "Please cancel"}, format="json")
++        self.assertEqual(opened.status_code, 201, opened.content)
++        assignment = JobAssignment.objects.get(pk=assignment.pk)
++        before = assignment.status
++        self.assertEqual(self._post(assignment).status_code, 400)
++        self.api.force_authenticate(self.printer)
++        for step in ("undo", "mark-in-production", "mark-finishing", "mark-ready", "report-issue"):
++            response = self.api.post(f"/api/job-assignments/{assignment.id}/{step}/", {"note": "x"}, format="json")
++            self.assertEqual(response.status_code, 400, step)
++        job.refresh_from_db()
++        assignment.refresh_from_db()
++        self.assertEqual((job.status, job.dispute_open, assignment.status), (ManagedJobStatus.DISPUTED, True, before))
++        row = next(item for item in self._rows() if item["id"] == assignment.id)
++        self.assertEqual((row["next_allowed_actions"], row["printer_action"]["label"], row["can_undo"]), ([], "", False))
++        # Once Printy dismisses it, the job goes on where it stopped.
++        admin = self.other_printer
++        admin.is_staff = admin.is_superuser = True
++        admin.save()
++        self.api.force_authenticate(admin)
++        resolved = self.api.post(f"/api/admin/disputes/{job.id}/resolve/", {"resolution": "dismiss"}, format="json")
++        self.assertEqual(resolved.status_code, 200, resolved.content)
++        self.assertEqual(self._post(assignment).status_code, 200)
++
++    def _rows(self):
++        self.api.force_authenticate(self.printer)
++        data = self.api.get("/api/shop/assignments/").json()
++        return data["results"] if isinstance(data, dict) else data
+diff --git a/notifications/fanout.py b/notifications/fanout.py
+index cd3d2e8..ddba893 100644
+--- a/notifications/fanout.py
++++ b/notifications/fanout.py
+@@ -44,6 +44,10 @@ EVENT_AUDIENCES: dict[str, tuple[str, ...]] = {
+     "qc_passed": ("manager",),
+     "ready": ("manager", "buyer"),
+     "issue_reported": ("manager",),
++    "production_resumed": ("printer",),
++    "sent_back_to_print": ("printer",),
++    "delivery_failed": ("buyer", "printer"),
++    "delivery_rearranged": ("buyer", "printer"),
+     "delivered": ("buyer", "manager"),
+     "completed": ("manager", "printer", "buyer"),
+     "cancelled": ("manager", "printer", "buyer"),
+diff --git a/notifications/rendering.py b/notifications/rendering.py
+index c313fe1..07e2c73 100644
+--- a/notifications/rendering.py
++++ b/notifications/rendering.py
+@@ -685,6 +685,20 @@ _EVENT_COPY: dict[str, dict[str, tuple[str, str]]] = {
+     "issue_reported": {
+         "manager": ("Production issue reported", "A production issue was reported on the job."),
+     },
++    "production_resumed": {
++        "printer": ("Production continues", "Your manager looked at the issue. You can go on with the job."),
++    },
++    "sent_back_to_print": {
++        "printer": ("Print this job again", "Your manager sent the work back. Read the note on the job, then print it again."),
++    },
++    "delivery_failed": {
++        "buyer": ("Delivery did not succeed", "Your parcel could not be handed over. Your manager is arranging a new delivery."),
++        "printer": ("Delivery did not succeed", "The parcel could not be handed over. The manager is arranging a new delivery."),
++    },
++    "delivery_rearranged": {
++        "buyer": ("New delivery arranged", "Your job is on its way again. The handover code is still the same."),
++        "printer": ("New delivery arranged", "The parcel goes out again with the same handover code."),
++    },
+     "delivered": {
+         "buyer": ("Job dispatched", "Your job is on its way. Confirm receipt with the handover code."),
+         "manager": ("Job dispatched", "The job has been marked dispatched."),
+diff --git a/quotes/partner_services.py b/quotes/partner_services.py
+index 47032a7..2712a4a 100644
+--- a/quotes/partner_services.py
++++ b/quotes/partner_services.py
+@@ -504,6 +504,27 @@ def create_partner_quote(
+ 
+ 
+ @transaction.atomic
++def apply_revised_quantity(*, quote_request, quote, request_snapshot: dict[str, Any], quantity: int) -> None:
++    """Write the quantity of a sent price into the request itself.
++
++    The job, the printer's spec and the client's page all read the quantity from
++    the request, so the price and the order have to change together. Offers for the
++    old quantity can no longer be accepted. ``request_snapshot`` is changed in
++    place because the caller goes on to save it.
++    """
++    for key in ("calculator_inputs", "request_snapshot"):
++        if isinstance(request_snapshot.get(key), dict):
++            request_snapshot[key] = {**request_snapshot[key], "quantity": quantity}
++    if "quantity" in request_snapshot or not isinstance(request_snapshot.get("calculator_inputs"), dict):
++        request_snapshot["quantity"] = quantity
++    quote_request.request_snapshot = request_snapshot
++    quote_request.save(update_fields=["request_snapshot", "updated_at"])
++    quote_request.items.exclude(quantity=quantity).update(quantity=quantity)
++    quote_request.quotes.filter(client_quote_status="sent").exclude(pk=quote.pk).update(
++        client_quote_status="superseded", updated_at=timezone.now()
++    )
++
++
+ def respond_to_assigned_quote_request(
+     *,
+     partner_user,
+@@ -512,7 +533,10 @@ def respond_to_assigned_quote_request(
+     pricing_snapshot: dict[str, Any],
+     partner_markup: Decimal,
+     note: str = "",
++    quantity: int | None = None,
+ ) -> dict[str, Any]:
++    if quantity and quote_request.items.count() > 1:
++        raise ValueError("This request has several items. Ask the client for a new request instead.")
+     validate_partner_markup(pricing_snapshot=pricing_snapshot, shop=shop, partner_markup=partner_markup)
+     # LAW 4-5: the decision belongs to this request's manager/client pair, and the
+     # preview, the sent quote and the persisted split all use this one value.
+@@ -562,6 +586,9 @@ def respond_to_assigned_quote_request(
+         note=note or "Your Print Manager has done the pricing for you. Review the price and delivery date, then accept when you are ready - your money stays safe in escrow until you confirm delivery.",
+     )
+     response_snapshot["internal_pricing_snapshot"] = _internal_pricing_snapshot(split=split)
++    if quantity:
++        # Applied to the request when this quote is sent (apply_revised_quantity).
++        response_snapshot["revised_quantity"] = quantity
+     if preview.get("quantity_pricing"):
+         response_snapshot["quantity_pricing_snapshot"] = preview["quantity_pricing"]
+     response = create_quote_response(
+diff --git a/services/pricing/spec_title.py b/services/pricing/spec_title.py
+index c84aded..7d6571b 100644
+--- a/services/pricing/spec_title.py
++++ b/services/pricing/spec_title.py
+@@ -240,7 +240,8 @@ def _finishing_label(raw: Any, product_key: str) -> str:
+         else:
+             value = entry
+         slug = normalize_finishing_slug(value) if value not in (None, "") else ""
+-        if not slug:
++        # "none" is how the calculator stores "no finishing"; it is not a finishing.
++        if not slug or slug == "none":
+             continue
+         words = slug.replace("_", " ").replace("-", " ").split()
+         if not words:
+-- 
+2.39.5
+
+
+From dc0d8072b74ea823ad7282901954da14157928d7 Mon Sep 17 00:00:00 2001
+From: WillieIlus <17568274+WillieIlus@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:05:37 +0000
+Subject: [PATCH 2/2] Confirm phone numbers, manager-held artwork, real
+ payouts, event emails and a Redis check
+
+---
+ .github/workflows/ci.yml                      |  12 ++
+ api/dashboard_views.py                        |  14 ++-
+ api/manager_money_views.py                    |   4 +-
+ api/phone_views.py                            | 105 ++++++++++++++++++
+ api/quote_views.py                            |   8 +-
+ api/test_manager_money.py                     |  30 ++---
+ api/test_profile_phone.py                     |  69 ++++++++++++
+ api/urls.py                                   |   4 +-
+ api/workflow_serializers.py                   |   5 +
+ .../migrations/0002_profile_phone_purpose.py  |  18 +++
+ clients/models.py                             |   1 +
+ config/test_redis_cache.py                    |  61 ++++++++++
+ docs/DEPLOY_NOTES.md                          |   2 +-
+ jobs/artwork_workflow.py                      |  50 ++++++---
+ jobs/assignment_services.py                   |   5 +
+ jobs/file_services.py                         |  11 +-
+ jobs/printer_workflow.py                      |  19 +++-
+ jobs/services/dispatch.py                     |  12 --
+ jobs/services/managed_job_creation.py         |   2 +-
+ jobs/test_artwork_workflow_law72.py           |  48 +++++++-
+ jobs/test_stage1b_actions.py                  |   3 +-
+ notifications/fanout.py                       |  45 ++++++++
+ notifications/rendering.py                    |   4 +-
+ notifications/test_event_emails.py            |  49 ++++++++
+ notifications/test_fanout_13.py               |   3 +-
+ pricing/services/manager_money.py             |   8 +-
+ quotes/manager_alerts.py                      |   7 +-
+ scripts/deploy.sh                             |  22 ++++
+ tests/test_next_step_resolver.py              |   2 +-
+ .../test_prompt_finishing_and_quote_truth.py  |   4 +
+ 30 files changed, 561 insertions(+), 66 deletions(-)
+ create mode 100644 api/phone_views.py
+ create mode 100644 api/test_profile_phone.py
+ create mode 100644 clients/migrations/0002_profile_phone_purpose.py
+ create mode 100644 config/test_redis_cache.py
+ create mode 100644 notifications/test_event_emails.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index bee1133..4d80be3 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -80,7 +80,19 @@ jobs:
+           --health-interval 5s
+           --health-timeout 5s
+           --health-retries 10
++      # Production keeps its shared cache in Redis. The suite itself uses an
++      # in-process cache; config/test_redis_cache.py opts in to this one.
++      redis:
++        image: redis:7
++        ports:
++          - 6379:6379
++        options: >-
++          --health-cmd "redis-cli ping"
++          --health-interval 5s
++          --health-timeout 5s
++          --health-retries 10
+     env:
++      TEST_REDIS_URL: redis://127.0.0.1:6379/1
+       TEST_DB_ENGINE: postgresql
+       DB_NAME: printy_ci
+       DB_USER: postgres
+diff --git a/api/dashboard_views.py b/api/dashboard_views.py
+index 3a1aaeb..ede8201 100644
+--- a/api/dashboard_views.py
++++ b/api/dashboard_views.py
+@@ -978,6 +978,11 @@ def _quote_partner_pricing_payload(
+         "production_cost": str(production_cost) if production_cost is not None else None,
+         "gross_margin": str(gross_margin) if gross_margin is not None else None,
+         "manager_margin": str(gross_margin) if gross_margin is not None else None,
++        "printer_payout": (
++            str(getattr(split, "shop_payout", None))
++            if split is not None and getattr(split, "shop_payout", None) is not None
++            else None
++        ),
+         "manager_payout": (
+             str(getattr(split, "broker_payout", None))
+             if split is not None and getattr(split, "broker_payout", None) is not None
+@@ -1802,7 +1807,10 @@ class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
+             "quote_declined",
+             quote_request=quote_request,
+             actor=request.user,
+-            extra={"cycle": f"declined:{quote_request.id}:{quote_request.updated_at.isoformat() if quote_request.updated_at else ''}"},
++            extra={
++                "cycle": f"declined:{quote_request.id}:{quote_request.updated_at.isoformat() if quote_request.updated_at else ''}",
++                "reason": reason,
++            },
+         )
+         record = {
+             "quote_request_id": quote_request.id,
+@@ -2491,6 +2499,10 @@ def _manager_quote_fields(*, preview: dict, quote_request: QuoteRequest, pricing
+         "markup_amount": str(_quote_money(markup_amount)),
+         "printy_fee": str(_quote_money(printy_fee)),
+         "manager_total_to_client": str(_quote_money(client_total)),
++        # What the printer and the manager are paid. With the Printy fee these
++        # add up to the client price.
++        "printer_payout": str(_quote_money(preview.get("printer_payout") or printer_total)),
++        "manager_payout": str(_quote_money(preview.get("broker_payout") or "0")),
+         "per_piece": str(per_piece) if per_piece is not None else None,
+     }
+ 
+diff --git a/api/manager_money_views.py b/api/manager_money_views.py
+index d113647..3dafcd6 100644
+--- a/api/manager_money_views.py
++++ b/api/manager_money_views.py
+@@ -236,11 +236,11 @@ class ManagerMoneyPreviewView(APIView):
+ 
+         return Response(
+             {
+-                "printer_price": _fmt(result.production_cost),
++                "printer_price": _fmt(result.shop_payout),
+                 "markup": _fmt(result.manager_markup),
+                 "client_price": _fmt(result.client_total),
+                 "printy_fee": _fmt(result.printy_fee),
+-                "manager_earnings": _fmt(result.client_total - result.production_cost - result.printy_fee),
++                "manager_earnings": _fmt(result.manager_payout),
+                 "manager_payout": _fmt(result.manager_payout),
+                 "fee_waived": bool(result.fee_waived),
+                 "source_kind": "own_client" if result.fee_waived else "printy_sourced",
+diff --git a/api/phone_views.py b/api/phone_views.py
+new file mode 100644
+index 0000000..02e5f3e
+--- /dev/null
++++ b/api/phone_views.py
+@@ -0,0 +1,105 @@
++"""Confirming the phone number on your own account with a code by SMS.
++
++POST /api/profiles/me/phone/         {"phone": "0712..."}  sends a code
++POST /api/profiles/me/phone/verify/  {"phone": "0712...", "code": "123456"}
++
++The number is stored only after the code was right, so a typing mistake never
++replaces a number that works. Sign-in by phone and automatic payouts use a
++confirmed number only.
++"""
++
++from __future__ import annotations
++
++from django.conf import settings
++from django.db import IntegrityError, transaction
++from rest_framework import serializers, status
++from rest_framework.permissions import IsAuthenticated
++from rest_framework.response import Response
++from rest_framework.views import APIView
++
++from accounts.services.phone import normalize_phone, phone_is_linked_elsewhere, set_profile_phone
++from clients.models import ClientOtp, MessageDelivery
++from clients.services.messaging import send_client_message
++from clients.services.otp import OtpError, OtpLocked, OtpThrottled, request_otp, verify_otp
++from common.throttling import TrustedUserRateThrottle
++
++PURPOSE = ClientOtp.Purpose.PROFILE_PHONE
++IN_USE = "This number is already confirmed on another account."
++
++
++class PhoneCodeRequestThrottle(TrustedUserRateThrottle):
++    scope = "client_otp_request"
++
++
++class PhoneCodeVerifyThrottle(TrustedUserRateThrottle):
++    scope = "client_otp_verify"
++
++
++class PhoneSerializer(serializers.Serializer):
++    phone = serializers.CharField(max_length=20)
++
++    def validate_phone(self, value):
++        return normalize_phone(value)
++
++
++class PhoneCodeSerializer(PhoneSerializer):
++    code = serializers.CharField(max_length=12)
++
++
++class ProfilePhoneView(APIView):
++    permission_classes = [IsAuthenticated]
++    throttle_classes = [PhoneCodeRequestThrottle]
++
++    def post(self, request):
++        serializer = PhoneSerializer(data=request.data)
++        serializer.is_valid(raise_exception=True)
++        phone = serializer.validated_data["phone"]
++        try:
++            _, code = request_otp(phone_normalized=phone, purpose=PURPOSE)
++        except OtpThrottled as exc:
++            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
++        except OtpError as exc:
++            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
++        delivery = send_client_message(
++            recipient=phone, message=f"Your Printy verification code is {code}.", redact=(code,)
++        )
++        if delivery.status == MessageDelivery.Status.SKIPPED_OPT_OUT:
++            return Response(
++                {"detail": "This number has opted out of messages from Printy."},
++                status=status.HTTP_400_BAD_REQUEST,
++            )
++        if delivery.status == MessageDelivery.Status.FAILED:
++            return Response(
++                {"detail": "We could not send a verification code right now. Please try again later."},
++                status=status.HTTP_503_SERVICE_UNAVAILABLE,
++            )
++        body = {"detail": f"We sent a code to {phone}."}
++        # Test seam only: the plaintext code is never echoed in production.
++        if getattr(settings, "CLIENT_OTP_ECHO", False):
++            body["code"] = code
++        return Response(body)
++
++
++class ProfilePhoneVerifyView(APIView):
++    permission_classes = [IsAuthenticated]
++    throttle_classes = [PhoneCodeVerifyThrottle]
++
++    def post(self, request):
++        serializer = PhoneCodeSerializer(data=request.data)
++        serializer.is_valid(raise_exception=True)
++        phone = serializer.validated_data["phone"]
++        try:
++            verify_otp(phone_normalized=phone, code=serializer.validated_data["code"], purpose=PURPOSE)
++        except OtpLocked as exc:
++            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
++        except OtpError as exc:
++            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
++        # Said only after the code was right: nobody can look up other people's numbers here.
++        if phone_is_linked_elsewhere(phone, exclude_user=request.user):
++            return Response({"detail": IN_USE}, status=status.HTTP_409_CONFLICT)
++        try:
++            with transaction.atomic():
++                set_profile_phone(request.user, phone, verified=True)
++        except IntegrityError:
++            return Response({"detail": IN_USE}, status=status.HTTP_409_CONFLICT)
++        return Response({"phone": phone, "is_phone_verified": True})
+diff --git a/api/quote_views.py b/api/quote_views.py
+index a376377..d4146e0 100644
+--- a/api/quote_views.py
++++ b/api/quote_views.py
+@@ -7,6 +7,7 @@ C. Shop: /sent-quotes/<id>/ — retrieve, partial_update (revise), create-job
+ """
+ import logging
+ 
++from django.core.exceptions import ValidationError as DjangoValidationError
+ from django.db import transaction
+ from django.http import FileResponse, HttpResponse, JsonResponse
+ from django.shortcuts import get_object_or_404
+@@ -349,6 +350,7 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
+         return Response(serializer_class(qr, context={"request": request}).data)
+ 
+     @action(detail=True, methods=["post"], url_path="accept")
++    @transaction.atomic
+     def accept(self, request, pk=None):
+         """Accept a sent quote. Body: { "sent_quote_id": <id> } (or "quote_id" for backwards compat)."""
+         qr = self.get_object()
+@@ -416,7 +418,11 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
+             quote=quote,
+             metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
+         )
+-        quote, payment = accept_quote_for_payment(quote=quote, accepted_by=request.user)
++        try:
++            quote, payment = accept_quote_for_payment(quote=quote, accepted_by=request.user)
++        except DjangoValidationError as exc:
++            transaction.set_rollback(True)
++            return Response({"detail": exc.messages[0]}, status=status.HTTP_400_BAD_REQUEST)
+         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestCustomerDetailSerializer)
+         payload = serializer_class(qr, context={"request": request}).data
+         payload["payment_id"] = payment.id
+diff --git a/api/test_manager_money.py b/api/test_manager_money.py
+index 15c5115..0e148c7 100644
+--- a/api/test_manager_money.py
++++ b/api/test_manager_money.py
+@@ -125,11 +125,12 @@ class ManagerMoneyTests(TestCase):
+         response = self._money(job)
+         self.assertEqual(response.status_code, 200, response.content)
+         body = response.json()
+-        self.assertEqual(body["printer_price"], "1000.00")
++        self.assertEqual(body["printer_price"], "1050.00")
+         self.assertEqual(body["markup"], "500.00")
+         self.assertEqual(body["client_price"], "1500.00")
+         self.assertEqual(body["printy_fee"], "0.00")
+-        self.assertEqual(body["manager_earnings"], "500.00")
++        # The printer share includes its 5 percent, taken from the markup.
++        self.assertEqual(body["manager_earnings"], "450.00")
+         self.assertEqual(body["source_kind"], "own_client")
+         self.assertEqual(body["payout_status"], "held_in_escrow")
+ 
+@@ -144,9 +145,12 @@ class ManagerMoneyTests(TestCase):
+         response = self._money(job)
+         body = response.json()
+         self.assertEqual(Decimal(body["printy_fee"]), expected.printy_fee)
++        # What the manager is really paid, and the three shares add up.
++        self.assertEqual(Decimal(body["manager_earnings"]), expected.manager_payout)
++        self.assertEqual(Decimal(body["printer_price"]), expected.shop_payout)
+         self.assertEqual(
+-            Decimal(body["manager_earnings"]),
+-            expected.client_total - expected.production_cost - expected.printy_fee,
++            sum(Decimal(body[key]) for key in ("printer_price", "manager_earnings", "printy_fee")),
++            Decimal(body["client_price"]),
+         )
+         self.assertEqual(body["source_kind"], "printy_sourced")
+         self.assertEqual(body["payout_status"], "released")
+@@ -206,23 +210,23 @@ class ManagerMoneyTests(TestCase):
+         week = self.api.get("/api/manager-money/summary/?range=7d").json()
+         # held own + released printy + refunded counted; cancelled + test + 10d-old excluded.
+         self.assertEqual(week["totals"]["job_count"], 3)
+-        self.assertEqual(week["totals"]["earnings_held_in_escrow"], "500.00")
++        self.assertEqual(week["totals"]["earnings_held_in_escrow"], "450.00")
+         # The released Printy-sourced job sits inside the 7-day window too:
+-        # earnings 1500 - 1000 - 225 fee = 275.
+-        self.assertEqual(week["totals"]["earnings_released"], "275.00")
++        # earnings 1500 - 1050 printer share - 225 fee = 225.
++        self.assertEqual(week["totals"]["earnings_released"], "225.00")
+         self.assertEqual(week["by_source"]["own_client"]["job_count"], 1)
+         self.assertEqual(week["by_source"]["printy_sourced"]["job_count"], 2)
+         self.assertEqual(week["by_source"]["printy_sourced"]["fees_paid"], "225.00")
+ 
+         month = self.api.get("/api/manager-money/summary/?range=30d").json()
+         self.assertEqual(month["totals"]["job_count"], 4)
+-        self.assertEqual(month["totals"]["earnings_released"], "775.00")
++        self.assertEqual(month["totals"]["earnings_released"], "675.00")
+ 
+         with_test = self.api.get(
+             "/api/manager-money/summary/?range=7d&include_test=1"
+         ).json()
+         self.assertEqual(with_test["totals"]["job_count"], 4)
+-        self.assertEqual(with_test["totals"]["earnings_held_in_escrow"], "1000.00")
++        self.assertEqual(with_test["totals"]["earnings_held_in_escrow"], "900.00")
+ 
+         self.assertEqual(
+             Decimal(seeded["released_split"].printy_fee) >= 0, True
+@@ -255,7 +259,7 @@ class ManagerMoneyTests(TestCase):
+         self.api.force_authenticate(user=self.manager)
+         own = self.api.get(f"/api/manager-money/quotes/{quote_id}/")
+         self.assertEqual(own.status_code, 200, own.content)
+-        self.assertEqual(own.json()["printer_price"], "1000.00")
++        self.assertEqual(own.json()["printer_price"], "1050.00")
+         self.api.force_authenticate(user=self.other_manager)
+         self.assertEqual(
+             self.api.get(f"/api/manager-money/quotes/{quote_id}/").status_code, 404
+@@ -296,17 +300,17 @@ class ManagerMoneyTests(TestCase):
+         self.assertEqual(response.status_code, 200, response.content)
+         body = response.json()
+         # New client captured by this manager -> fee waived (law 46).
+-        self.assertEqual(body["printer_price"], "1234.00")
++        self.assertEqual(body["printer_price"], "1296.00")
+         self.assertEqual(body["markup"], "617.00")
+         self.assertEqual(body["client_price"], "1851.00")
+         self.assertEqual(body["printy_fee"], "0.00")
+-        self.assertEqual(body["manager_earnings"], "617.00")
++        self.assertEqual(body["manager_earnings"], "555.00")
+         self.assertIs(body["fee_waived"], True)
+ 
+         self.api.force_authenticate(user=self.buyer)
+         forbidden = self.api.post("/api/manager-money/preview/", {}, format="json")
+         self.assertEqual(forbidden.status_code, 403)
+-        self.assertNotIn("1234", forbidden.content.decode())
++        self.assertNotIn("1296", forbidden.content.decode())
+ 
+     # -- admin ----------------------------------------------------------------------
+     def test_admin_money_summary_and_split_readonly(self):
+diff --git a/api/test_profile_phone.py b/api/test_profile_phone.py
+new file mode 100644
+index 0000000..fb0feaa
+--- /dev/null
++++ b/api/test_profile_phone.py
+@@ -0,0 +1,69 @@
++"""Confirming your own phone number with a code by SMS."""
++
++from django.core.cache import cache
++from django.test import TestCase, override_settings
++from rest_framework.test import APIClient
++
++from accounts.models import User, UserProfile
++from accounts.services.phone import set_profile_phone
++from clients.models import ClientContactPreference, MessageDelivery
++
++
++@override_settings(CLIENT_OTP_ECHO=True, OTP_RESEND_COOLDOWN_SECONDS=0)
++class ProfilePhoneTests(TestCase):
++    def setUp(self):
++        cache.clear()
++        self.user = User.objects.create_user(email="me@example.test", password="pass12345")
++        set_profile_phone(self.user, "0711000001")
++        self.api = APIClient()
++        self.api.force_authenticate(self.user)
++
++    def _send(self, phone="0712345678"):
++        return self.api.post("/api/profiles/me/phone/", {"phone": phone}, format="json")
++
++    def _verify(self, code, phone="0712345678"):
++        return self.api.post("/api/profiles/me/phone/verify/", {"phone": phone, "code": code}, format="json")
++
++    def _profile(self):
++        return UserProfile.objects.get(user=self.user)
++
++    def test_number_is_stored_after_the_right_code(self):
++        sent = self._send()
++        self.assertEqual(sent.status_code, 200, sent.content)
++        code = sent.json()["code"]
++        self.assertNotIn(code, MessageDelivery.objects.latest("id").body)
++        self.assertEqual(self._profile().phone_normalized, "254711000001")
++
++        wrong = "000000" if code != "000000" else "111111"
++        self.assertEqual(self._verify(wrong).status_code, 400)
++        self.assertIsNone(self._profile().phone_verified_at)
++
++        done = self._verify(code)
++        self.assertEqual(done.status_code, 200, done.content)
++        self.assertEqual(self._profile().phone_normalized, "254712345678")
++        self.assertIsNotNone(self._profile().phone_verified_at)
++
++    def test_code_for_one_number_does_not_confirm_another(self):
++        code = self._send().json()["code"]
++        self.assertEqual(self._verify(code, phone="0799999999").status_code, 400)
++
++    def test_number_of_another_account_is_refused_after_the_code(self):
++        other = User.objects.create_user(email="other@example.test", password="pass12345")
++        set_profile_phone(other, "0712345678", verified=True)
++        sent = self._send()
++        self.assertEqual(sent.status_code, 200)
++        self.assertEqual(self._verify(sent.json()["code"]).status_code, 409)
++        self.assertEqual(self._profile().phone_normalized, "254711000001")
++
++    def test_bad_number_opted_out_number_and_signed_out(self):
++        self.assertEqual(self._send("12345").status_code, 400)
++        ClientContactPreference.objects.create(phone_normalized="254712345678", opted_out=True)
++        self.assertEqual(self._send().status_code, 400)
++        self.api.force_authenticate(None)
++        self.assertIn(self._send().status_code, (401, 403))
++
++    @override_settings(OTP_RESEND_COOLDOWN_SECONDS=60, CLIENT_OTP_ECHO=False)
++    def test_resend_waits_and_the_code_is_not_in_the_answer(self):
++        first = self._send()
++        self.assertNotIn("code", first.json())
++        self.assertEqual(self._send().status_code, 429)
+diff --git a/api/urls.py b/api/urls.py
+index a557ea7..d76d9fd 100644
+--- a/api/urls.py
++++ b/api/urls.py
+@@ -4,7 +4,7 @@ API URL configuration with DRF routers.
+ from django.urls import path, include
+ from rest_framework.routers import DefaultRouter
+ 
+-from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
++from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, phone_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
+ from .workflow_views import GuestQuoteRequestView
+ from .seo_views import (
+     SEOProductDetailView,
+@@ -471,6 +471,8 @@ urlpatterns = [
+     path("users/me/", views.UserMeCompatView.as_view(), name="user-me-compat"),
+     path("profiles/me/", views.ProfileMeView.as_view(), name="profile-me"),
+     path("profiles/me/avatar/", views.ProfileAvatarUploadView.as_view(), name="profile-avatar-upload"),
++    path("profiles/me/phone/", phone_views.ProfilePhoneView.as_view(), name="profile-phone"),
++    path("profiles/me/phone/verify/", phone_views.ProfilePhoneVerifyView.as_view(), name="profile-phone-verify"),
+     path("profiles/me/manager-profile/", views.ManagerProfileBundleView.as_view(), name="manager-profile-bundle"),
+     path("profiles/me/manager-profile/photos/", views.ManagerProfilePhotoUploadView.as_view(), name="manager-profile-photo-upload"),
+     path("profiles/", views.ProfileCreateView.as_view(), name="profile-create"),
+diff --git a/api/workflow_serializers.py b/api/workflow_serializers.py
+index a5ab3c4..9059b71 100644
+--- a/api/workflow_serializers.py
++++ b/api/workflow_serializers.py
+@@ -2243,6 +2243,11 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
+         for key in ("shop", "shop_name", "shop_slug", "shop_currency"):
+             data.pop(key, None)
+         data["request_snapshot"] = project_request_snapshot_for_client(instance.request_snapshot)
++        # The manager writes this reason for the client.
++        declined = _as_dict(_as_dict(instance.request_snapshot).get("manager_declined"))
++        data["decline_reason"] = (
++            str(declined.get("reason") or "") if instance.status == QuoteStatus.REJECTED else ""
++        )
+         # LAW 37-41: this shape is the buyer's own view. A manager viewer
+         # gets first name only (and a scrubbed snapshot) unless entitled.
+         request = self.context.get("request")
+diff --git a/clients/migrations/0002_profile_phone_purpose.py b/clients/migrations/0002_profile_phone_purpose.py
+new file mode 100644
+index 0000000..1b61b84
+--- /dev/null
++++ b/clients/migrations/0002_profile_phone_purpose.py
+@@ -0,0 +1,18 @@
++# Generated by Django 5.2.11 on 2026-12-24 14:55
++
++from django.db import migrations, models
++
++
++class Migration(migrations.Migration):
++
++    dependencies = [
++        ('clients', '0001_initial'),
++    ]
++
++    operations = [
++        migrations.AlterField(
++            model_name='clientotp',
++            name='purpose',
++            field=models.CharField(choices=[('client_actions', 'Client actions'), ('profile_phone', 'Profile phone')], default='client_actions', max_length=32),
++        ),
++    ]
+diff --git a/clients/models.py b/clients/models.py
+index 03122b0..ceb69c2 100644
+--- a/clients/models.py
++++ b/clients/models.py
+@@ -152,6 +152,7 @@ class ClientOtp(TimeStampedModel):
+ 
+     class Purpose(models.TextChoices):
+         CLIENT_ACTIONS = "client_actions", "Client actions"
++        PROFILE_PHONE = "profile_phone", "Profile phone"
+ 
+     quote_request = models.ForeignKey(
+         "quotes.QuoteRequest",
+diff --git a/config/test_redis_cache.py b/config/test_redis_cache.py
+new file mode 100644
+index 0000000..add0498
+--- /dev/null
++++ b/config/test_redis_cache.py
+@@ -0,0 +1,61 @@
++"""The shared cache on a real Redis, as in production.
++
++Runs only when TEST_REDIS_URL is set (the PostgreSQL job in CI sets it).
++"""
++
++import os
++from unittest import skipUnless
++
++from django.conf import settings
++from django.core.cache import cache
++from django.test import TestCase, override_settings
++from rest_framework.test import APIClient
++
++from accounts import presence
++from accounts.models import User
++
++REDIS_URL = os.environ.get("TEST_REDIS_URL", "")
++
++
++@skipUnless(REDIS_URL, "TEST_REDIS_URL is not set")
++@override_settings(
++    CACHES={
++        "default": {
++            "BACKEND": "django.core.cache.backends.redis.RedisCache",
++            "LOCATION": REDIS_URL,
++            "KEY_PREFIX": "printy-test",
++        }
++    }
++)
++class RedisCacheTests(TestCase):
++    def setUp(self):
++        cache.clear()
++        self.addCleanup(cache.clear)
++        self.user = User.objects.create_user(email="redis@example.test", password="pass12345")
++        self.other = User.objects.create_user(email="away@example.test", password="pass12345")
++
++    def test_values_and_expiry(self):
++        cache.set("token", {"value": "abc"}, 60)
++        self.assertEqual(cache.get("token"), {"value": "abc"})
++        self.assertFalse(cache.add("token", "second", 60))
++        cache.set("gone", 1, 0)
++        self.assertIsNone(cache.get("gone"))
++
++    def test_presence(self):
++        presence.touch(self.user)
++        seen = presence.last_seen([self.user.pk, self.other.pk])
++        self.assertEqual(list(seen), [self.user.pk])
++        self.assertTrue(presence.is_online(seen[self.user.pk]))
++
++    def test_sign_in_limit_is_counted(self):
++        client = APIClient()
++        rates = {**settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], "auth_login": "2/min"}
++        with override_settings(REST_FRAMEWORK={**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}):
++            answers = [
++                client.post(
++                    "/api/auth/login/", {"email": "redis@example.test", "password": "wrong"}, format="json"
++                ).status_code
++                for _ in range(3)
++            ]
++        self.assertNotIn(429, answers[:2])
++        self.assertEqual(answers[2], 429)
+diff --git a/docs/DEPLOY_NOTES.md b/docs/DEPLOY_NOTES.md
+index 76316b5..e058dfc 100644
+--- a/docs/DEPLOY_NOTES.md
++++ b/docs/DEPLOY_NOTES.md
+@@ -19,7 +19,7 @@ set:
+ | --- | --- | --- |
+ | `MPESA_CALLBACK_SECRET` | `python -c "import secrets; print(secrets.token_urlsafe(48))"` | Daraja callbacks are unsigned; this secret, carried in the callback URL, is their authentication. It must be ≥ 32 URL-safe characters. |
+ | `ALLOWED_HOSTS` | e.g. `api.printy.ke` | There is no default any more; `*` and local-only lists are refused. |
+-| `REDIS_URL` | e.g. `redis://127.0.0.1:6379/1` | Throttles and the Daraja token cache must be shared across gunicorn workers. Install and start Redis first (`sudo apt install redis-server`, or a managed instance). |
++| `REDIS_URL` | e.g. `redis://127.0.0.1:6379/1` | Throttles and the Daraja token cache must be shared across gunicorn workers. Set this and run `scripts/deploy.sh`: it installs `redis-server` when the address is local and Redis is missing, and stops before the restart when Redis does not answer. |
+ 
+ Also recommended:
+ - `MPESA_CALLBACK_ALLOWED_IPS`: pin it after verifying the real Safaricom
+diff --git a/jobs/artwork_workflow.py b/jobs/artwork_workflow.py
+index bfb4ecb..3802ad7 100644
+--- a/jobs/artwork_workflow.py
++++ b/jobs/artwork_workflow.py
+@@ -8,7 +8,7 @@ A job can only be paid once it has artwork, supplied one of two ways:
+       manager marks that they already hold it), and the manager accepts it.
+ 
+ Payment initiation is refused server-side until (a) or (b) is satisfied
+-(law 7.2). Production (dispatch) additionally requires the printer to
++(law 7.2). Production (starting to print) additionally requires the printer to
+ acknowledge they hold the artwork when it was supplied via (b), because a
+ production precondition is not a payment condition (law 7.2).
+ 
+@@ -198,19 +198,25 @@ def artwork_payment_block_reason(managed_job: ManagedJob) -> str | None:
+     return PAYMENT_BLOCK_UPLOAD
+ 
+ 
+-def artwork_blocks_dispatch(managed_job: ManagedJob) -> str | None:
+-    """A production (dispatch) precondition reason, or None (law 7.2).
+-
+-    Only the manager-holds path needs a printer acknowledgement before
+-    production: when artwork was supplied as a file there is nothing to
+-    acknowledge (law 7.2).
+-    """
++def awaiting_printer_acknowledgement(managed_job: ManagedJob) -> bool:
++    """The manager holds the artwork and the printer has not confirmed getting it."""
+     raw = _workflow_raw(managed_job)
+-    if (
++    return bool(
+         raw.get("source") == SOURCE_MANAGER_HOLDS
+         and raw.get("claim_state") == CLAIM_ACCEPTED
+         and not raw.get("printer_acknowledged_at")
+-    ):
++        and not _artwork_file_present(managed_job)
++    )
++
++
++def artwork_blocks_production(managed_job: ManagedJob) -> str | None:
++    """A precondition for starting to print, or None (law 7.2).
++
++    Only the manager-holds path needs a printer acknowledgement: when artwork
++    was supplied as a file there is nothing to acknowledge. The job must reach
++    the printer first, because a printer only sees jobs assigned to them.
++    """
++    if awaiting_printer_acknowledgement(managed_job):
+         return "The printer must acknowledge they hold the artwork before production can start."
+     return None
+ 
+@@ -615,9 +621,26 @@ def seed_artwork_review_from_request(managed_job: ManagedJob) -> ManagedJob:
+     except Exception:
+         return managed_job
+     latest = _latest_artwork_file(managed_job)
+-    if latest is None:
+-        return managed_job
+     raw = _workflow_raw(managed_job)
++    if latest is None:
++        snapshot = request.request_snapshot if isinstance(request.request_snapshot, dict) else {}
++        claim = snapshot.get("artwork_claim")
++        if not isinstance(claim, dict) or claim.get("state") != "accepted" or review.get("state") != REVIEW_APPROVED:
++            return managed_job
++        # There is no file: the manager confirmed on the request that they have it.
++        raw.update(
++            {
++                "source": SOURCE_MANAGER_HOLDS,
++                "claim_state": CLAIM_ACCEPTED,
++                "claimed_at": claim.get("declared_at") or claim.get("accepted_at"),
++                "accepted_at": claim.get("accepted_at"),
++                "accepted_by": claim.get("accepted_by"),
++                "reviewed_at": review.get("reviewed_at"),
++                "reviewed_by": review.get("reviewed_by"),
++                "note": claim.get("message") or "",
++            }
++        )
++        return _save(managed_job, raw)
+     raw.update(
+         {
+             "source": SOURCE_BUYER_UPLOAD,
+@@ -648,7 +671,8 @@ __all__ = [
+     "REVIEW_CHANGES_REQUESTED",
+     "artwork_satisfied",
+     "artwork_payment_block_reason",
+-    "artwork_blocks_dispatch",
++    "artwork_blocks_production",
++    "awaiting_printer_acknowledgement",
+     "get_artwork_workflow_payload",
+     "record_artwork_uploaded",
+     "claim_artwork_with_manager",
+diff --git a/jobs/assignment_services.py b/jobs/assignment_services.py
+index 6315897..a792505 100644
+--- a/jobs/assignment_services.py
++++ b/jobs/assignment_services.py
+@@ -244,6 +244,11 @@ def mark_assignment_in_production(*, assignment: JobAssignment, actor=None, note
+     _ensure_current_status(assignment=assignment, allowed={JobAssignmentStatus.ACCEPTED}, action="start printing")
+     # Law 6.2: no job enters production without a due date.
+     assert_due_date_for_production(assignment.managed_job)
++    from jobs.artwork_workflow import artwork_blocks_production
++
++    blocked = artwork_blocks_production(assignment.managed_job)
++    if blocked:
++        raise ValueError(blocked)
+     assignment = _transition_assignment(
+         assignment=assignment,
+         actor=actor,
+diff --git a/jobs/file_services.py b/jobs/file_services.py
+index 5fb0d7b..8d4e4f2 100644
+--- a/jobs/file_services.py
++++ b/jobs/file_services.py
+@@ -94,8 +94,6 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
+         "release_ready",
+         "released",
+     }
+-    artwork_missing = not has_artwork
+-    artwork_required = bool(managed_job.artwork_required or artwork_missing)
+     artwork_approved = False
+     try:
+         from jobs.artwork_workflow import artwork_satisfied
+@@ -103,10 +101,13 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
+         artwork_approved = bool(artwork_satisfied(managed_job))
+     except Exception:
+         artwork_approved = False
++    # Approved without a file: the manager confirmed that they hold the artwork.
++    artwork_missing = not has_artwork and not artwork_approved
++    artwork_required = artwork_missing or bool(managed_job.artwork_required and has_artwork)
+     can_dispatch = payment_confirmed and artwork_approved and managed_job.dispatched_at is None
+ 
+     if artwork_approved:
+-        status_label = "Artwork approved"
++        status_label = "Artwork approved" if has_artwork else "Your manager has the artwork"
+     elif has_artwork:
+         status_label = "Artwork awaiting manager approval"
+     elif payment_confirmed:
+@@ -129,7 +130,9 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
+ 
+ def sync_managed_job_artwork_requirement(*, managed_job: ManagedJob) -> bool:
+     has_artwork = managed_job_has_artwork(managed_job=managed_job)
+-    required = not has_artwork
++    from jobs.artwork_workflow import artwork_satisfied
++
++    required = not has_artwork and not artwork_satisfied(managed_job)
+     if managed_job.artwork_required != required:
+         managed_job.artwork_required = required
+         managed_job.save(update_fields=["artwork_required", "updated_at"])
+diff --git a/jobs/printer_workflow.py b/jobs/printer_workflow.py
+index b4c626d..3dadb22 100644
+--- a/jobs/printer_workflow.py
++++ b/jobs/printer_workflow.py
+@@ -24,6 +24,11 @@ from django.core.exceptions import ValidationError
+ from django.db import transaction
+ from django.utils import timezone
+ 
++from jobs.artwork_workflow import (
++    artwork_blocks_production,
++    awaiting_printer_acknowledgement,
++    printer_acknowledge_artwork,
++)
+ from jobs.finishing import finishing_labels
+ from jobs.choices import (
+     JobAssignmentStatus,
+@@ -71,6 +76,7 @@ BUDGET_MINUTES = {
+ }
+ 
+ ACTION_ARTWORK_CHECKED = "Artwork checked"
++ACTION_ARTWORK_RECEIVED = "I have the artwork"
+ ACTION_START_PRINTING = "Start printing"
+ ACTION_PRINTING_DONE = "Printing done"
+ ACTION_QC_PASSED = "QC passed"
+@@ -130,7 +136,11 @@ def stage_plan(*, assignment: JobAssignment) -> list[PrinterStagePlan]:
+             key="artwork_check",
+             label="Artwork check",
+             kind="single",
+-            done_action=ACTION_ARTWORK_CHECKED,
++            done_action=(
++                ACTION_ARTWORK_RECEIVED
++                if awaiting_printer_acknowledgement(assignment.managed_job)
++                else ACTION_ARTWORK_CHECKED
++            ),
+             budget_minutes=BUDGET_MINUTES["artwork_check"],
+         )
+     )
+@@ -603,7 +613,14 @@ def advance_printer_job(
+         sync_job_timing(job)
+         return assignment, build_printer_progress(assignment, now=now), True
+ 
++    if stage_key == "artwork_check" and awaiting_printer_acknowledgement(job):
++        # The manager holds the artwork: checking it is confirming that it arrived.
++        printer_acknowledge_artwork(job, actor=actor)
++
+     if stage_key == "printing":
++        blocked = artwork_blocks_production(job)
++        if blocked:
++            raise PrinterWorkflowError(blocked, status_code=400)
+         try:
+             from jobs.timing_services import assert_due_date_for_production
+ 
+diff --git a/jobs/services/dispatch.py b/jobs/services/dispatch.py
+index 8234c51..f45c031 100644
+--- a/jobs/services/dispatch.py
++++ b/jobs/services/dispatch.py
+@@ -8,7 +8,6 @@ from django.utils import timezone
+ 
+ from jobs.audit_services import EVENT_ASSIGNMENT_CREATED, record_job_status_event
+ from jobs.artwork_confirmation import require_artwork_confirmation_dispatch_ready
+-from jobs.artwork_workflow import artwork_blocks_dispatch
+ from jobs.stage_notifications import notify_stage_owner
+ from jobs.choices import (
+     JobAssignmentStatus,
+@@ -56,9 +55,6 @@ def dispatch_job_to_shop(*, managed_job: ManagedJob, dispatched_by, shop=None, n
+     if managed_job.payment_status != ManagedJobPaymentStatus.CONFIRMED and managed_job.status != ManagedJobStatus.PAYMENT_CONFIRMED:
+         raise ValidationError("Client payment must be confirmed before dispatch.")
+     require_artwork_confirmation_dispatch_ready(managed_job)
+-    artwork_production_reason = artwork_blocks_dispatch(managed_job)
+-    if artwork_production_reason:
+-        raise ValidationError(artwork_production_reason)
+     active_assignment = JobAssignment.objects.filter(
+         managed_job=managed_job,
+         reassigned_from__isnull=True,
+@@ -208,14 +204,6 @@ def ensure_job_assignment_for_paid_job(
+         )
+         return None
+ 
+-    artwork_production_reason = artwork_blocks_dispatch(managed_job)
+-    if artwork_production_reason:
+-        logger.info(
+-            "Auto-dispatch skipped pending artwork printer acknowledgement managed_job_id=%s",
+-            managed_job.id,
+-        )
+-        return None
+-
+     actor = (
+         dispatched_by
+         or managed_job.broker
+diff --git a/jobs/services/managed_job_creation.py b/jobs/services/managed_job_creation.py
+index 09f5cd4..069ad49 100644
+--- a/jobs/services/managed_job_creation.py
++++ b/jobs/services/managed_job_creation.py
+@@ -275,10 +275,10 @@ def create_managed_job_from_payment(*, payment: Payment) -> ManagedJob:
+             quote_request=quote_request,
+             quote=quote,
+         )
+-        sync_managed_job_artwork_requirement(managed_job=managed_job)
+         from jobs.artwork_workflow import seed_artwork_review_from_request
+ 
+         seed_artwork_review_from_request(managed_job)
++        sync_managed_job_artwork_requirement(managed_job=managed_job)
+         from jobs.timing_services import sync_job_timing
+ 
+         sync_job_timing(managed_job, due=quote_request.due_date)
+diff --git a/jobs/test_artwork_workflow_law72.py b/jobs/test_artwork_workflow_law72.py
+index 65121b1..34c4fa6 100644
+--- a/jobs/test_artwork_workflow_law72.py
++++ b/jobs/test_artwork_workflow_law72.py
+@@ -1,9 +1,10 @@
+ """Law 7.2 artwork-is-a-workflow-step and law 7.7 track-job lookups."""
+ 
++from datetime import timedelta
+ from decimal import Decimal
+ 
+-from django.core.exceptions import ValidationError
+ from django.test import TestCase, override_settings
++from django.utils import timezone
+ from rest_framework.test import APIClient
+ 
+ from accounts.models import User, UserProfile
+@@ -15,6 +16,7 @@ from jobs.artwork_workflow import (
+     artwork_satisfied,
+     manager_approve_artwork,
+ )
++from jobs.assignment_services import accept_assignment, mark_assignment_in_production
+ from jobs.choices import JobFileType, ManagedJobPaymentStatus, ManagedJobStatus
+ from jobs.models import JobAssignment, JobEvent, JobFile, ManagedJob
+ from jobs.services.dispatch import dispatch_job_to_shop
+@@ -281,22 +283,56 @@ class ArtworkWorkflowLaw72TestCase(TestCase):
+ 
+     # --- printer acknowledgement gates production (law 7.2) ---------------
+ 
+-    def test_manager_holds_dispatch_requires_printer_acknowledgement(self):
++    def test_manager_holds_production_requires_printer_acknowledgement(self):
++        # The printer only sees assigned jobs, so the job goes out first.
+         self._workflow(self.manager, "manager_holds")
++        assignment = dispatch_job_to_shop(managed_job=self.managed_job, dispatched_by=self.manager)
++        ManagedJob.objects.filter(pk=self.managed_job.pk).update(due_date=timezone.now() + timedelta(days=3))
++        assignment = accept_assignment(assignment=JobAssignment.objects.get(pk=assignment.pk), actor=self.shop_owner)
+ 
+         with self.assertRaisesMessage(
+-            ValidationError,
++            ValueError,
+             "The printer must acknowledge they hold the artwork before production can start.",
+         ):
+-            dispatch_job_to_shop(managed_job=self.managed_job, dispatched_by=self.manager)
+-        self.assertFalse(JobAssignment.objects.filter(managed_job=self.managed_job).exists())
++            mark_assignment_in_production(assignment=assignment, actor=self.shop_owner)
+ 
+         ack = self._workflow(self.shop_owner, "printer_acknowledge")
+         self.assertEqual(ack.status_code, 200)
+         self.assertIsNotNone(ack.json()["artwork_workflow"]["printer_acknowledged_at"])
+ 
++        assignment = JobAssignment.objects.get(pk=assignment.pk)
++        mark_assignment_in_production(assignment=assignment, actor=self.shop_owner)
++        self.managed_job.refresh_from_db()
++        self.assertEqual(self.managed_job.status, ManagedJobStatus.IN_PRODUCTION)
++
++    def test_printer_confirms_artwork_the_manager_holds_in_the_normal_steps(self):
++        self._workflow(self.manager, "manager_holds")
+         assignment = dispatch_job_to_shop(managed_job=self.managed_job, dispatched_by=self.manager)
+-        self.assertEqual(assignment.managed_job_id, self.managed_job.id)
++        ManagedJob.objects.filter(pk=self.managed_job.pk).update(due_date=timezone.now() + timedelta(days=3))
++        url = f"/api/job-assignments/{assignment.pk}/advance/"
++        self.api_client.force_authenticate(self.shop_owner)
++        labels = [self.api_client.post(url, {}, format="json").json()["printer_action"]["label"] for _ in range(2)]
++        self.assertEqual(labels, ["I have the artwork", "Start printing"])
++        self.managed_job.refresh_from_db()
++        self.assertTrue(self.managed_job.workflow_metadata["artwork_workflow"]["printer_acknowledged_at"])
++        self.assertEqual(self.api_client.post(url, {}, format="json").status_code, 200)
++
++    def test_artwork_confirmed_on_the_request_is_carried_to_the_job(self):
++        from jobs.artwork_workflow import seed_artwork_review_from_request
++        from jobs.file_services import managed_job_artwork_state, sync_managed_job_artwork_requirement
++        from quotes.artwork_review import mark_manager_holds
++
++        self.assertTrue(managed_job_artwork_state(managed_job=self.managed_job)["artwork_missing"])
++        mark_manager_holds(self.managed_job.source_quote_request, actor=self.manager, note="On a USB stick")
++        job = seed_artwork_review_from_request(ManagedJob.objects.get(pk=self.managed_job.pk))
++        sync_managed_job_artwork_requirement(managed_job=job)
++        state = managed_job_artwork_state(managed_job=job)
++        self.assertEqual(
++            (state["artwork_missing"], state["artwork_required"], state["artwork_approved"], state["artwork_uploaded"]),
++            (False, False, True, False),
++        )
++        self.assertEqual(state["artwork_status_label"], "Your manager has the artwork")
++        self.assertTrue(artwork_satisfied(job))
+ 
+     def test_uploaded_artwork_dispatch_needs_no_printer_acknowledgement(self):
+         self._upload_artwork()
+diff --git a/jobs/test_stage1b_actions.py b/jobs/test_stage1b_actions.py
+index a71646c..5f41cc3 100644
+--- a/jobs/test_stage1b_actions.py
++++ b/jobs/test_stage1b_actions.py
+@@ -192,7 +192,8 @@ class NextActionExecutionTests(Stage1BActionBase):
+         assignment.refresh_from_db()
+         step = resolve_next_step(job, "printer")
+         self.assertEqual(step["next_action"]["key"], "advance_production")
+-        self.assertEqual(step["next_action"]["label"], "Artwork checked")
++        # The manager holds the artwork, so the printer confirms having it.
++        self.assertEqual(step["next_action"]["label"], "I have the artwork")
+ 
+         advanced = self.post_action(
+             user=self.printer,
+diff --git a/notifications/fanout.py b/notifications/fanout.py
+index ddba893..bfea788 100644
+--- a/notifications/fanout.py
++++ b/notifications/fanout.py
+@@ -64,6 +64,30 @@ EVENT_AUDIENCES: dict[str, tuple[str, ...]] = {
+     "quote_request_cancelled": ("manager", "buyer"),
+ }
+ 
++# The moments worth an email. Other events are only shown in the app. A new
++# request, a sent, revised or accepted quote and a chat message already have
++# their own email (quotes.manager_alerts, quotes.messaging).
++EVENT_EMAILS: dict[str, tuple[str, ...]] = {
++    "quote_price_updated": ("buyer",),
++    "quote_date_updated": ("buyer",),
++    "quote_declined": ("buyer",),
++    "artwork_uploaded": ("manager",),
++    "artwork_claim_created": ("manager",),
++    "artwork_changes_requested": ("buyer",),
++    "payment_confirmed": ("manager", "buyer"),
++    "job_dispatched": ("printer",),
++    "printer_rejected": ("manager",),
++    "issue_reported": ("manager",),
++    "sent_back_to_print": ("printer",),
++    "ready": ("manager",),
++    "delivered": ("buyer",),
++    "delivery_failed": ("buyer",),
++    "delivery_rearranged": ("buyer",),
++    "completed": ("manager", "printer"),
++    "cancelled": ("manager", "printer", "buyer"),
++    "disputed": ("manager", "printer", "buyer"),
++}
++
+ # Reuse existing Notification.notification_type choices; event name is in
+ # template_key. No new choice values are added.
+ QUOTE_EVENT_TYPES = {
+@@ -381,6 +405,25 @@ def _build_params(*, event_key: str, role: str, job, request, extra: dict[str, A
+     return params
+ 
+ 
++def _email(notification: Notification, recipient) -> None:
++    """Send the notification's own text by email, with a link to the job or quote."""
++    address = getattr(recipient, "email", "") or ""
++    if not address:
++        return
++    from django.conf import settings
++
++    from notifications.rendering import render_notification
++    from notifications.services import send_mail_after_commit
++
++    text = render_notification(notification, user=recipient)
++    body = "".join(str(part.get("text") or "") for part in text["body"])
++    path = str(text["action_url"] or "")
++    if path.startswith("/"):
++        base = str(getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
++        body = f"{body}\n\n{text['action_label'] or 'Open it on Printy'}: {base}{path}"
++    send_mail_after_commit(subject=f"Printy: {text['title']}", message=body, recipient_list=[address])
++
++
+ def _dispatch_fanout(
+     *,
+     event_key: str,
+@@ -463,6 +506,8 @@ def _dispatch_fanout(
+                             item_type=READ_STATE_QUOTE_REQUEST,
+                             item_id=request.id,
+                         )
++                    if role in EVENT_EMAILS.get(event_key, ()):
++                        _email(notification, recipient)
+             except Exception as exc:  # noqa: BLE001
+                 logger.warning(
+                     "Fanout recipient notification failed event=%s user=%s object=%s#%s: %s",
+diff --git a/notifications/rendering.py b/notifications/rendering.py
+index 07e2c73..0d281fd 100644
+--- a/notifications/rendering.py
++++ b/notifications/rendering.py
+@@ -741,7 +741,7 @@ _EVENT_COPY: dict[str, dict[str, tuple[str, str]]] = {
+     },
+     "quote_declined": {
+         "manager": ("Quote declined", "The quote was declined."),
+-        "buyer": ("Quote declined", "The quote was declined."),
++        "buyer": ("Request declined", "Your manager could not take this request."),
+     },
+     "quote_expired": {
+         "manager": ("Quote expired", "The quote expired."),
+@@ -800,6 +800,8 @@ def _render_fanout_event(ctx: RenderContext) -> dict[str, Any] | None:
+         client_name = ctx.param("client_name") or _client_name(ctx.entity)
+         if client_name and ctx.viewer in {VIEWER_MANAGER, VIEWER_ADMIN}:
+             body = f"{body} from {_manager_client_label(ctx, client_name)}"
++    if event_key == "quote_declined" and ctx.param("reason"):
++        body = f"{body} Reason: {ctx.param('reason')}"
+     action_key = str(getattr(ctx.notification, "action_key", "") or "").strip()
+     action_label = _ACTION_COPY_LABELS.get(action_key) if action_key else None
+     return {
+diff --git a/notifications/test_event_emails.py b/notifications/test_event_emails.py
+new file mode 100644
+index 0000000..6a11191
+--- /dev/null
++++ b/notifications/test_event_emails.py
+@@ -0,0 +1,49 @@
++"""Which events also send an email, and what is in it."""
++
++from django.core import mail
++from django.test import override_settings
++
++from jobs.test_printer_stage_advance import PrinterStageAdvanceTests as Base
++from notifications.fanout import EVENT_AUDIENCES, EVENT_EMAILS, emit_event
++
++
++@override_settings(FRONTEND_URL="https://printy.example", EMAIL_OUTBOX_SEND_ASYNC=False)
++class EventEmailTests(Base):
++    # Only the fixtures are shared; the inherited tests already run in their own class.
++    for _name in [name for name in dir(Base) if name.startswith("test_")]:
++        locals()[_name] = None
++    del _name
++
++    def _emit(self, event, job=None, request=None, actor=None, **extra):
++        mail.outbox = []
++        with self.captureOnCommitCallbacks(execute=True):
++            emit_event(event, managed_job=job, quote_request=request, actor=actor, extra={"cycle": event, **extra})
++        return {message.to[0]: message for message in mail.outbox}
++
++    def test_every_email_belongs_to_the_audience_of_its_event(self):
++        for event, roles in EVENT_EMAILS.items():
++            self.assertLessEqual(set(roles), set(EVENT_AUDIENCES[event]), event)
++
++    def test_dispatched_parcel_is_emailed_to_the_client_with_a_link(self):
++        job = self._job()
++        sent = self._emit("delivered", job=job, actor=self.printer)
++        self.assertEqual(list(sent), [self.buyer.email])
++        message = sent[self.buyer.email]
++        self.assertEqual(message.subject, "Printy: Job dispatched")
++        self.assertIn("handover code", message.body)
++        self.assertIn(f"https://printy.example/app/buyer/orders/{job.id}", message.body)
++        self.assertNotIn(self.shop.name, message.body)
++
++    def test_the_same_event_is_emailed_once_and_quiet_events_never(self):
++        job = self._job()
++        self.assertEqual(set(self._emit("payment_confirmed", job=job)), {self.buyer.email, self.manager.email})
++        self.assertEqual(self._emit("payment_confirmed", job=job), {})
++        self.assertEqual(self._emit("printing_started", job=job), {})
++
++    def test_declined_request_tells_the_client_why(self):
++        request = self._job().source_quote_request
++        request.assigned_manager = self.manager
++        request.save(update_fields=["assigned_manager"])
++        sent = self._emit("quote_declined", request=request, actor=self.manager, reason="We cannot print on wood.")
++        self.assertEqual(list(sent), [self.buyer.email])
++        self.assertIn("Reason: We cannot print on wood.", sent[self.buyer.email].body)
+diff --git a/notifications/test_fanout_13.py b/notifications/test_fanout_13.py
+index e15cee1..08a8078 100644
+--- a/notifications/test_fanout_13.py
++++ b/notifications/test_fanout_13.py
+@@ -414,7 +414,8 @@ class StateHookAndPrivacyTests(FanoutBase):
+         self.assertTrue(reject_rows.filter(action_key="reassign_job").exists())
+         self.assertFalse(reject_rows.filter(user=self.buyer).exists())
+ 
+-        job2 = self.make_job(status=ManagedJobStatus.IN_PRODUCTION, metadata=accepted)
++        acknowledged = {"artwork_workflow": {**accepted["artwork_workflow"], "printer_acknowledged_at": "2026-12-24T08:00:00+00:00"}}
++        job2 = self.make_job(status=ManagedJobStatus.IN_PRODUCTION, metadata=acknowledged)
+         assignment2 = self.make_assignment(job2, JobAssignmentStatus.ACCEPTED)
+         mark_assignment_in_production(assignment=assignment2, actor=self.printer)
+         self.assertTrue(self.structured(template_key="printing_started").exists())
+diff --git a/pricing/services/manager_money.py b/pricing/services/manager_money.py
+index 0187bda..7c258c2 100644
+--- a/pricing/services/manager_money.py
++++ b/pricing/services/manager_money.py
+@@ -106,7 +106,8 @@ def money_amounts_from_split(split) -> dict:
+             "source_kind": "printy_sourced",
+             "currency": "KES",
+         }
+-    printer_price = _money(split.production_cost)
++    # What each party is paid. The three figures always add up to the client price.
++    printer_price = _money(split.shop_payout)
+     client_price = _money(split.client_total)
+     printy_fee = _money(split.printy_fee)
+     return {
+@@ -114,10 +115,7 @@ def money_amounts_from_split(split) -> dict:
+         "markup": _money(split.manager_markup),
+         "client_price": client_price,
+         "printy_fee": printy_fee,
+-        "manager_earnings": (client_price - printer_price - printy_fee).quantize(CENT),
+-        # The stored payout figure itself (broker_payout). It differs from
+-        # manager_earnings by the printer-side uplift (shop_payout -
+-        # production cost) whenever the shop floor multiple is above 1.
++        "manager_earnings": _money(split.broker_payout),
+         "manager_payout": _money(split.broker_payout),
+         "fee_waived": bool(split.fee_waived),
+         "source_kind": source_kind_for_split(split),
+diff --git a/quotes/manager_alerts.py b/quotes/manager_alerts.py
+index dfe1966..3a27318 100644
+--- a/quotes/manager_alerts.py
++++ b/quotes/manager_alerts.py
+@@ -209,7 +209,7 @@ def notify_manager_of_assignment(quote_request, *, actor=None):
+     deliveries: list[ManagerAssignmentDelivery] = []
+     subject, email_body, sms_body = build_assignment_alert_messages(quote_request)
+ 
+-    # --- email via EmailOutbox (DB-only, safe inside the assignment tx) ---
++    # --- email via EmailOutbox (sent after the assignment tx commits) ---
+     try:
+         email_row = _delivery_row(
+             quote_request, manager, ManagerAssignmentDelivery.Channel.EMAIL
+@@ -249,6 +249,11 @@ def notify_manager_of_assignment(quote_request, *, actor=None):
+                         "updated_at",
+                     ]
+                 )
++                # Without this the email stays in the outbox until someone runs
++                # process_email_outbox, and the manager never hears of the request.
++                from quotes.messaging import _auto_send_email_outbox_entry
++
++                transaction.on_commit(lambda: _auto_send_email_outbox_entry(outbox), robust=True)
+             else:
+                 email_row.status = ManagerAssignmentDelivery.Status.SKIPPED
+                 email_row.error = "Manager has no email address."
+diff --git a/scripts/deploy.sh b/scripts/deploy.sh
+index bf07259..0302df2 100755
+--- a/scripts/deploy.sh
++++ b/scripts/deploy.sh
+@@ -139,6 +139,28 @@ fi
+ step "System checks (errors block, warnings do not)"
+ "$PY" manage.py check --deploy
+ 
++# ------------------------------------------------------------------- redis ---
++
++# Sign-in limits, the M-Pesa token and the online status live in Redis. Django
++# only connects on first use, so without this step a stopped Redis would show up
++# as failing sign-ins after the restart.
++redis_ok() {
++  "$PY" manage.py shell -c "from django.core.cache import cache; cache.set('deploy-check', 1, 30); assert cache.get('deploy-check') == 1" >/dev/null 2>&1
++}
++step "Redis (REDIS_URL)"
++if ! redis_ok && ! command -v redis-server >/dev/null 2>&1 && grep -qE '^REDIS_URL=.*(127\.0\.0\.1|localhost)' .env; then
++  info "redis-server is not installed - installing it"
++  sudo apt-get install -y redis-server
++  sudo systemctl enable --now redis-server
++  sleep 2
++fi
++if redis_ok; then
++  info "Redis answers"
++else
++  fail "Redis does not answer at REDIS_URL. Start it with: sudo systemctl start redis-server"
++  exit 1
++fi
++
+ # --------------------------------------------------------------- migrations --
+ 
+ # Backward-incompatible migrations need maintenance mode; forward-compatible ones
+diff --git a/tests/test_next_step_resolver.py b/tests/test_next_step_resolver.py
+index dab325b..46a6831 100644
+--- a/tests/test_next_step_resolver.py
++++ b/tests/test_next_step_resolver.py
+@@ -89,7 +89,7 @@ class NextStepResolverTestCase(TestCase):
+         )
+         step = resolve_next_step(self.job, "printer")
+         self.assertEqual(step["next_action"]["key"], "advance_production")
+-        self.assertEqual(step["next_action"]["label"], "Artwork checked")
++        self.assertEqual(step["next_action"]["label"], "I have the artwork")
+         self.assertTrue(step["is_mine"])
+ 
+     def test_payment_confirmed_without_shop_asks_manager_to_dispatch(self):
+diff --git a/tests/test_prompt_finishing_and_quote_truth.py b/tests/test_prompt_finishing_and_quote_truth.py
+index 1580aa5..08c75ac 100644
+--- a/tests/test_prompt_finishing_and_quote_truth.py
++++ b/tests/test_prompt_finishing_and_quote_truth.py
+@@ -517,6 +517,10 @@ class ManagerQuotePrepareFieldsTests(TestCase):
+             self.assertIn(key, body, key)
+             self.assertEqual(body[key], body["manager_pricing"][key])
+         self.assertEqual(Decimal(body["printer_total"]), Decimal("650.00"))
++        self.assertEqual(
++            sum(Decimal(body[key]) for key in ("printer_payout", "manager_payout", "printy_fee")),
++            Decimal(body["manager_total_to_client"]),
++        )
+         self.assertEqual(Decimal(body["markup_pct"]), Decimal("75.00"))
+         self.assertEqual(
+             Decimal(body["markup_amount"]),
+-- 
+2.39.5
+

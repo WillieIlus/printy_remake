@@ -3,12 +3,23 @@
 Status on 24 December 2026, after testing against a local `printy_api` on Redis and PostgreSQL.
 M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was written to files.
 
-## Backend (`printy_api`)
+## Backend (`printy_api`): patch waiting to be applied
 
-The chat, handover, job-problem and pricing work, and the points that were open here (what each side is
-paid, confirming a phone number, artwork the manager already holds, the reason for declining, emails),
-are in `printy_api`. This app also works with an older `printy_api`, without those parts.
-A merge does not deploy it: run `scripts/deploy.sh` on the server. `REDIS_URL` must be set there.
+`backend-patches/printy_api-chat-delivery-and-open-points.patch` holds two commits on top of `printy_api`
+`main` (`58ae88d`). In a clone of `printy_api`, with the path to this file:
+
+```sh
+git checkout main && git pull
+git am /path/to/printy_api-chat-delivery-and-open-points.patch
+git push origin main
+```
+
+Then on the server, in the `printy_api` folder: `git pull --ff-only && scripts/deploy.sh`. It runs one small
+migration (`clients/0002`). `REDIS_URL` must be set; the script installs a local Redis when it is missing
+and stops before the restart when Redis does not answer.
+
+This app also works without the patch. Until it is deployed there are no photos, online dots, speed choice,
+problem actions, phone confirmation, decline reason, payout figures or event emails.
 
 By design, not a fault: every recommended manager shows the same price for the same job, and
 `on_time_pct` stays empty until a manager has 10 completed jobs.

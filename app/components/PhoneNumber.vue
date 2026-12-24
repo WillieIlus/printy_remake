@@ -15,7 +15,9 @@ function edit() {
   editing.value = true
 }
 async function sendCode() {
-  const answer = await run(() => api('profiles/me/phone/', { method: 'POST', body: { phone: phone.value } }))
+  const answer = await run(() => api('profiles/me/phone/', { method: 'POST', body: { phone: phone.value } })
+    // Older versions of printy_api cannot do this yet.
+    .catch((e) => { throw e?.response?.status === 404 ? { data: { detail: 'Confirming a phone number is not available yet.' } } : e }))
   if (!answer) return
   sent.value = true
   code.value = ''
