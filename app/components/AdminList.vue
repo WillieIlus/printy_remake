@@ -4,6 +4,7 @@ const page = ref(1)
 const search = ref('')
 const { data, error, loading, reload } = useResource(() => api(props.path, { query: { page: page.value, ...(search.value ? { search: search.value } : {}) } }))
 function go(next: number) { page.value = next; reload() }
+defineExpose({ reload })
 </script>
 <template>
   <div>

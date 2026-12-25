@@ -16,7 +16,7 @@ async function decide(item: any, decision: 'approve' | 'reject') {
       <ul class="space-y-3">
         <li v-for="item in asList(data)" :key="keyOf(item)" class="app-surface p-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div><p class="font-semibold text-ink">{{ item.name }}</p><p class="text-xs text-muted">{{ [item.email || item.owner_email, item.phone, item.city].filter(Boolean).join(' · ') }}</p></div>
+            <div><NuxtLink :to="kind === 'managers' ? `/admin/users/${item.user_id}` : `/admin/printers/${item.id}`" class="font-semibold text-ink underline">{{ item.name }}</NuxtLink><p class="text-xs text-muted">{{ [item.email || item.owner_email, item.phone, item.city].filter(Boolean).join(' · ') }}</p></div>
             <StatusBadge :status="item.status" />
           </div>
           <p v-if="item.next_step" class="mt-2 text-xs text-muted">Setup outstanding: {{ item.next_step.title }}</p>

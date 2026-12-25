@@ -80,10 +80,12 @@ export function useResource<T = any>(loader: () => Promise<T>) {
   const data = ref<T | null>(null) as Ref<T | null>
   const error = ref('')
   const loading = ref(true)
+  const toast = useToast()
   async function reload() {
     error.value = ''
     try { data.value = await loader() }
-    catch (e) { error.value = errorMessage(e) }
+    // Pages also reload by themselves. A dropped connection must not wipe the page and what is being typed in it.
+    catch (e) { if (data.value == null) error.value = errorMessage(e); else toast.show(errorMessage(e), 'error') }
     finally { loading.value = false }
   }
   onMounted(reload)

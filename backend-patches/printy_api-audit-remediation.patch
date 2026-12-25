@@ -1,0 +1,3226 @@
+diff --git a/accounts/services/client_visibility.py b/accounts/services/client_visibility.py
+index e0fd0a3..7cd2c25 100644
+--- a/accounts/services/client_visibility.py
++++ b/accounts/services/client_visibility.py
+@@ -18,6 +18,17 @@ CLIENT_NAME_FALLBACK = "Client"
+ 
+ 
+ def is_paid_job(job) -> bool:
++    # Preserve the legacy stored-status contract, but never let a stale confirmed
++    # flag hide a canonical or STK payment that is awaiting review. A hold created
++    # when a previously confirmed payment is resolved failed also overrides the
++    # old flag; ordinary legacy pending rows keep their existing behavior.
++    from payments.states import PaymentState, canonical_job_payment_state, job_has_payment_review
++
++    if job_has_payment_review(job):
++        return False
++    if getattr(job, "payout_hold", False):
++        if canonical_job_payment_state(job) != PaymentState.PAID:
++            return False
+     return str(getattr(job, "payment_status", "") or "").strip().lower() in PAID_PAYMENT_STATUSES
+ 
+ 
+@@ -94,7 +105,7 @@ def manager_can_see_client_identity(
+             )
+             if client_user is not None and getattr(client_user, "pk", None):
+                 paid_jobs = paid_jobs.filter(client_id=client_user.pk)
+-            if paid_jobs.exists():
++            if any(is_paid_job(job) for job in paid_jobs):
+                 return True
+         except Exception:  # pragma: no cover - unsaved/mock requests in unit reads
+             pass
+diff --git a/api/dashboard_views.py b/api/dashboard_views.py
+index ede8201..5607946 100644
+--- a/api/dashboard_views.py
++++ b/api/dashboard_views.py
+@@ -36,8 +36,9 @@ from accounts.services.client_visibility import (
+ )
+ from accounts.models import UserProfile
+ from api.permissions import manager_verification_block
++from api.privacy import redact_client_identity, redact_for_actor, redact_shop_identity
+ from api.services.admin_dashboard import build_admin_dashboard_payload
+-from api.visibility import project_shop_identity, projection_role_for_request, scrub_response_for_role
++from api.visibility import project_shop_identity, projection_role_for_request, resolve_actor, scrub_response_for_role
+ from jobs.choices import JobAssignmentStatus, ManagedJobAssignmentStatus, ManagedJobPaymentStatus, ManagedJobStatus
+ from jobs.artwork_confirmation import get_artwork_confirmation_payload
+ from jobs.artwork_workflow import artwork_payment_block_reason, get_artwork_workflow_payload
+@@ -56,6 +57,7 @@ from pricing.services.production_cost_calculator import calculate_client_price_w
+ from jobs.settlement_compat import get_financial_split_for_job
+ from payments.models import Payment
+ from payments.services import create_payment_for_quote, initiate_stk_push, normalize_mpesa_phone
++from payments.states import canonical_job_payment_state, job_has_payment_review
+ from quotes.choices import QuoteStatus
+ from quotes.guardrails import calculate_quote_expiry, validate_partner_markup_amount
+ from quotes.models import QuoteRequest, Quote
+@@ -1314,6 +1316,15 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+             **self._client_tracking_payload(managed_job),
+             "ticket": managed_job_ticket,
+         } if managed_job else None
++        if client_view:
++            row = redact_shop_identity(row, quote_request=quote_request)
++        elif request is not None:
++            row = redact_for_actor(
++                row,
++                actor=resolve_actor(getattr(request, "user", None)),
++                user=getattr(request, "user", None),
++                quote_request=quote_request,
++            )
+         return row
+ 
+     def _ticket_for_job(self, job: ManagedJob, role: str):
+@@ -1332,7 +1343,7 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+             logging.getLogger("jobs.ticket").exception("ticket projection failed for job %s", getattr(job, "id", None))
+             return None
+ 
+-    def _job_row(self, job: ManagedJob, *, role: str, viewer_read_at=None) -> dict[str, object]:
++    def _job_row(self, job: ManagedJob, *, role: str, viewer_read_at=None, viewer=None) -> dict[str, object]:
+         artwork_state = managed_job_artwork_state(managed_job=job)
+         artwork_workflow = get_artwork_workflow_payload(job)
+         payment_block_reason = artwork_payment_block_reason(job)
+@@ -1340,6 +1351,8 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+             # Law 1.3: the printer view carries no payment information.
+             artwork_workflow = {key: value for key, value in artwork_workflow.items() if key != "payment_block_reason"}
+             payment_block_reason = None
++        payment_state = canonical_job_payment_state(job) if role == CANONICAL_CLIENT_ROLE else None
++        payment_review_required = job_has_payment_review(job) if role == CANONICAL_CLIENT_ROLE else False
+         cached_assignments = getattr(job, "_prefetched_objects_cache", {}).get("assignments")
+         if cached_assignments is not None:
+             active = [
+@@ -1385,7 +1398,12 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+             "artwork_confirmation": get_artwork_confirmation_payload(job),
+             "artwork_workflow": artwork_workflow,
+             "payment_block_reason": payment_block_reason,
+-            "payment_confirmed": str(job.payment_status or "").lower() in {"confirmed", "release_ready", "released"},
++            "payment_state": payment_state,
++            "payment_confirmed": (
++                is_paid_job(job)
++                if role == CANONICAL_CLIENT_ROLE
++                else str(job.payment_status or "").lower() in {"confirmed", "release_ready", "released"}
++            ),
+             "pricing": _job_pricing_snapshot(job, role),
+             # Law Part 4: due date, current stage, owner, next action, time
+             # remaining and (per role) SLAs, timestamps and revisions. The role
+@@ -1400,6 +1418,7 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+             **read_fields(viewer_read_at),
+         }
+         if role == CANONICAL_CLIENT_ROLE:
++            row["payment_review_required"] = payment_review_required
+             row.update(self._client_tracking_payload(job))
+             from accounts.services.manager_trust import manager_trust_fields
+ 
+@@ -1429,10 +1448,9 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+                 timing["next_action"] = _BUYER_NEXT_ACTION.get(action.lower(), action)
+         if role == CANONICAL_PARTNER_ROLE:
+             # LAW 37-41: first name only until this job is paid into escrow
+-            # or the client is this manager's origin client. _job_row has no
+-            # request; the job's broker is the partner viewer by construction
+-            # of the partner job queryset, so project against them.
+-            row["client_name"] = _manager_job_client_name(job, getattr(job, "broker", None))
++            # or the client is this manager's origin client. Use the actual
++            # viewer: a quote row can contain a job brokered by somebody else.
++            row["client_name"] = _manager_job_client_name(job, viewer)
+             row["assigned_shop_id"] = job.assigned_shop_id
+             row["assigned_shop_name"] = getattr(job.assigned_shop, "name", "") or "Awaiting assignment"
+             row["payout_hold"] = bool(job.payout_hold)
+@@ -1448,6 +1466,14 @@ class BaseRoleDetailView(BaseDashboardHomeView):
+             row["next_step"] = resolve_next_step(job, _resolver_role)
+             row["attention"] = build_attention(job, _resolver_role, row["next_step"])
+             row["workflow"] = build_workflow(job, viewer_role=_resolver_role)
++        if role == CANONICAL_PRODUCTION_ROLE:
++            row = redact_client_identity(row, job=job)
++        elif role == CANONICAL_CLIENT_ROLE:
++            row = redact_shop_identity(row, job=job)
++        elif role == CANONICAL_PARTNER_ROLE:
++            row = redact_for_actor(
++                row, actor="partner", user=viewer, job=job
++            )
+         return row
+ 
+ 
+@@ -1687,7 +1713,12 @@ class PartnerQuoteListDetailView(ManagerCapablePartnerQuoteView):
+             managed_job = quote_request.managed_jobs.select_related("assigned_shop").order_by("-id").first()
+             if managed_job:
+                 job_read_at = mark_read(viewer=request.user, item_type=READ_STATE_JOB, item_id=managed_job.id)
+-                payload["managed_job"] = self._job_row(managed_job, role=CANONICAL_PARTNER_ROLE, viewer_read_at=job_read_at)
++                payload["managed_job"] = self._job_row(
++                    managed_job,
++                    role=CANONICAL_PARTNER_ROLE,
++                    viewer_read_at=job_read_at,
++                    viewer=request.user,
++                )
+             return Response({"role": "partner", "quote": payload})
+         rows = [self._quote_row(item, request=request) for item in self.get_queryset(request)]
+         read_states = read_map(viewer=request.user, item_type=READ_STATE_QUOTE_REQUEST, item_ids=[row["id"] for row in rows])
+@@ -2821,12 +2852,27 @@ class PartnerJobListDetailView(BaseRoleDetailView):
+             return Response(
+                 {
+                     "role": "partner",
+-                    "job": self._job_row(job, role=CANONICAL_PARTNER_ROLE, viewer_read_at=mark_read(viewer=request.user, item_type=READ_STATE_JOB, item_id=job.id)),
+-                    "settlement": get_financial_split_for_job(job),
+-                    "canonical": build_job_projection(job, ROLE_MANAGER),
++                    "job": self._job_row(
++                        job,
++                        role=CANONICAL_PARTNER_ROLE,
++                        viewer_read_at=mark_read(viewer=request.user, item_type=READ_STATE_JOB, item_id=job.id),
++                        viewer=request.user,
++                    ),
++                    "settlement": redact_for_actor(
++                        get_financial_split_for_job(job),
++                        actor=resolve_actor(request.user),
++                        user=request.user,
++                        job=job,
++                    ),
++                    "canonical": redact_for_actor(
++                        build_job_projection(job, ROLE_MANAGER),
++                        actor=resolve_actor(request.user),
++                        user=request.user,
++                        job=job,
++                    ),
+                 }
+             )
+-        rows = [self._job_row(job, role=CANONICAL_PARTNER_ROLE) for job in self.get_queryset(request)]
++        rows = [self._job_row(job, role=CANONICAL_PARTNER_ROLE, viewer=request.user) for job in self.get_queryset(request)]
+         read_states = read_map(viewer=request.user, item_type=READ_STATE_JOB, item_ids=[row["id"] for row in rows])
+         for row in rows:
+             row.update(read_fields(read_states.get(row["id"])))
+diff --git a/api/payment_views.py b/api/payment_views.py
+index 137aa34..3c2d215 100644
+--- a/api/payment_views.py
++++ b/api/payment_views.py
+@@ -21,6 +21,7 @@ from jobs.payout_services import release_managed_job_payouts
+ from accounts.serializers import get_or_create_profile
+ from payments.models import MpesaSTKRequest, Payment, PaymentPhoneConsent
+ from payments.serializers import PaymentSerializer
++from payments.states import PaymentState, job_has_payment_review, payment_has_review
+ from payments.services import initiate_stk_push, normalize_mpesa_phone
+ from quotes.models import Quote
+ from quotes.acceptance import accept_quote_for_payment
+@@ -111,17 +112,27 @@ def _managed_job_payments(managed_job: ManagedJob):
+ 
+ def _serialize_payment(payment: Payment, request) -> dict:
+     payload = dict(PaymentSerializer(payment, context={"request": request}).data or {})
++    stk_requests = list(payment.mpesa_stk_requests.all())
++    latest_stk = stk_requests[0] if stk_requests else None
++    review_required = payment_has_review(payment)
+     payload.update(
+         {
+             "id": payment.id,
+             "amount": str(payment.amount) if payment.amount is not None else None,
+             "expected_amount": str(payment.expected_amount) if payment.expected_amount is not None else None,
++            "received_amount": str(payment.received_amount) if payment.received_amount is not None else None,
+             "status": payment.status,
+             "state": payment.state,
+             "state_label": payment.state_label,
+-            "is_paid": payment.status == Payment.STATUS_PAID,
+-            "is_terminal": payment.status
++            "is_paid": payment.state == PaymentState.PAID,
++            "is_terminal": not review_required and payment.status
+             in {Payment.STATUS_PAID, Payment.STATUS_FAILED, Payment.STATUS_CANCELLED, Payment.STATUS_EXPIRED},
++            "review_required": review_required,
++            "latest_stk": {
++                "status": latest_stk.status,
++                "result_code": latest_stk.response_code or "",
++                "message": latest_stk.customer_message or latest_stk.response_description or "",
++            } if latest_stk is not None else None,
+             "mpesa_receipt_number": payment.mpesa_receipt_number,
+             "checkout_request_id": payment.checkout_request_id,
+             "merchant_request_id": payment.merchant_request_id,
+@@ -144,7 +155,7 @@ class PaymentDetailView(APIView):
+ 
+     def get(self, request, pk: int):
+         payment = get_object_or_404(
+-            Payment.objects.select_related("payer", "quote"),
++            Payment.objects.select_related("payer", "quote").prefetch_related("mpesa_stk_requests"),
+             pk=pk,
+         )
+         if not _can_use_payment(request.user, payment):
+@@ -153,6 +164,8 @@ class PaymentDetailView(APIView):
+ 
+ 
+ def _settlement_status(managed_job: ManagedJob) -> str:
++    if job_has_payment_review(managed_job):
++        return "payment_review"
+     if getattr(managed_job, "payout_hold", False):
+         return "payout_on_hold"
+     payment_status = str(getattr(managed_job, "payment_status", "") or "").lower()
+@@ -170,6 +183,7 @@ def _settlement_status(managed_job: ManagedJob) -> str:
+ def _settlement_status_label(status_value: str) -> str:
+     return {
+         "pending_payment": "Pending payment",
++        "payment_review": "Payment under review",
+         "pending_completion": "Pending completion",
+         "manual_payout_pending": "Manual payout pending",
+         "payout_on_hold": "Payout on hold",
+diff --git a/api/privacy.py b/api/privacy.py
+new file mode 100644
+index 0000000..e1811bc
+--- /dev/null
++++ b/api/privacy.py
+@@ -0,0 +1,527 @@
++"""Value-level privacy projections for role-facing API payloads.
++
++Key allowlists are not enough: notes, message bodies, filenames, and JSON
++snapshots can contain a private value under an otherwise harmless key.  These
++helpers collect the related identities and redact their values recursively.
++They deliberately do not remove whole messages or production specifications;
++only the private values are replaced.
++"""
++from __future__ import annotations
++
++from decimal import Decimal, InvalidOperation
++import re
++from typing import Any, Iterable
++
++from api.visibility import (
++    CLIENT_ACTOR,
++    INTERNAL_FINANCIAL_KEYS,
++    OPS_ACTOR,
++    PARTNER_ACTOR,
++    PUBLIC_ACTOR,
++    SHOP_ACTOR,
++    SHOP_IDENTITY_KEYS,
++)
++
++
++HIDDEN_VALUE = "[hidden]"
++
++# These scalar fields describe the production shop or an internal workflow
++# enum.  They are not client-identity text and must survive client redaction.
++_CLIENT_REFERENCE_SAFE_KEYS = frozenset(
++    {"source", "assigned_shop_name", "shop_name", "shop_slug"}
++)
++
++_CLIENT_IDENTITY_KEYS = {
++    "client",
++    "client_name",
++    "customer",
++    "customer_name",
++    "buyer",
++    "pending_client",
++    "payer",
++    "payer_name",
++}
++_CLIENT_CONTACT_KEYS = {
++    "client_email",
++    "customer_email",
++    "payer_email",
++    "client_phone",
++    "customer_phone",
++    "payer_phone",
++    "phone",
++    "phone_number",
++    "email",
++}
++_INTERNAL_JOB_FINANCIAL_FIELDS = {
++    "printy_fee",
++    "broker_payout",
++    "manager_payout",
++    "production_total",
++}
++# A printer/shop may see its own production cost and payout.  Other internal
++# economics and the buyer's total remain private to those actors.
++_SHOP_VISIBLE_FINANCIAL_FIELDS = {
++    "production_cost",
++    "production_base_price",
++    "shop_payout",
++    "printer_payout",
++}
++
++
++def _add_text(values: set[str], value: Any) -> None:
++    if value is None or isinstance(value, bool):
++        return
++    if isinstance(value, (dict, list, tuple, set)):
++        return
++    text = str(value).strip()
++    if len(text) >= 3 and text.lower() not in {"none", "null", "unknown"}:
++        values.add(text)
++
++
++def _add_name(values: set[str], value: Any, *, include_first_name: bool) -> None:
++    _add_text(values, value)
++    if not include_first_name or value is None:
++        return
++    text = str(value).strip()
++    if not text or "@" in text.split()[0]:
++        return
++    first = text.split()[0]
++    _add_text(values, first)
++
++
++def _add_phone(values: set[str], value: Any) -> None:
++    if value is None:
++        return
++    text = str(value).strip()
++    _add_text(values, text)
++    digits = re.sub(r"\D", "", text)
++    if len(digits) >= 7:
++        values.add(digits)
++        values.add(f"+{digits}")
++
++
++def _add_amount(values: set[str], value: Any) -> None:
++    if value is None or isinstance(value, bool):
++        return
++    try:
++        amount = Decimal(str(value))
++    except (InvalidOperation, ValueError, TypeError):
++        _add_text(values, value)
++        return
++    if not amount.is_finite():
++        return
++    variants = {
++        str(value).strip(),
++        format(amount, "f"),
++        format(amount, ".2f"),
++        format(amount.normalize(), "f"),
++        f"{amount:,.2f}",
++    }
++    if amount == amount.to_integral_value():
++        variants.add(str(int(amount)))
++    for variant in variants:
++        # Short numbers are too easy to confuse with IDs, dates, and quantities.
++        if len(variant) >= 3:
++            values.add(variant)
++
++
++def _user_values(user: Any, values: set[str], *, include_first_name: bool) -> None:
++    if user is None:
++        return
++    for attribute in ("name", "first_name", "last_name"):
++        _add_name(values, getattr(user, attribute, None), include_first_name=include_first_name)
++    _add_text(values, getattr(user, "email", None))
++    profile = getattr(user, "profile", None)
++    for attribute in ("phone", "phone_normalized"):
++        _add_phone(values, getattr(profile, attribute, None))
++
++
++def _collect_keyed_strings(value: Any, keys: set[str], values: set[str]) -> None:
++    """Collect strings below identity-shaped keys, including nested objects."""
++    if isinstance(value, dict):
++        for key, child in value.items():
++            lowered = str(key).strip().lower()
++            if lowered in keys:
++                _collect_all_strings(child, values)
++            else:
++                _collect_keyed_strings(child, keys, values)
++    elif isinstance(value, (list, tuple)):
++        for child in value:
++            _collect_keyed_strings(child, keys, values)
++
++
++def _collect_all_strings(value: Any, values: set[str]) -> None:
++    if isinstance(value, dict):
++        for child in value.values():
++            _collect_all_strings(child, values)
++    elif isinstance(value, (list, tuple)):
++        for child in value:
++            _collect_all_strings(child, values)
++    else:
++        _add_text(values, value)
++
++
++def _related_quote_request(*, quote_request=None, job=None, quote=None):
++    if quote_request is not None:
++        return quote_request
++    if job is not None:
++        related = getattr(job, "source_quote_request", None)
++        if related is not None:
++            return related
++    if quote is not None:
++        return getattr(quote, "quote_request", None)
++    return None
++
++
++def _related_quote(*, job=None, quote=None):
++    if quote is not None:
++        return quote
++    return getattr(job, "source_quote", None) if job is not None else None
++
++
++def _related_shop(*, quote_request=None, job=None, quote=None):
++    qr = _related_quote_request(quote_request=quote_request, job=job, quote=quote)
++    if qr is not None and getattr(qr, "shop_id", None) is not None:
++        return getattr(qr, "shop", None)
++    related_quote = _related_quote(job=job, quote=quote)
++    if related_quote is not None and getattr(related_quote, "shop_id", None) is not None:
++        return getattr(related_quote, "shop", None)
++    if job is not None and getattr(job, "assigned_shop_id", None) is not None:
++        return getattr(job, "assigned_shop", None)
++    return None
++
++
++def _add_split_amounts(
++    split: Any, values: set[str], *, shop_visible: bool, include_client_total: bool = True
++) -> None:
++    if split is None:
++        return
++    buyer_price_fields = {"client_total", "broker_client_price", "final_client_price", "estimated_total"}
++    for field in INTERNAL_FINANCIAL_KEYS | {"broker_client_price", "manager_payout"}:
++        if shop_visible and field in _SHOP_VISIBLE_FINANCIAL_FIELDS:
++            continue
++        if not include_client_total and field in buyer_price_fields:
++            continue
++        _add_amount(values, getattr(split, field, None))
++
++
++def client_privacy_values(
++    *,
++    quote_request=None,
++    job=None,
++    quote=None,
++    include_first_name: bool = True,
++    include_client_total: bool = True,
++    include_internal_financial: bool = False,
++) -> set[str]:
++    """Return client identity/contact and, when requested, price values.
++
++    ``include_internal_financial`` is intended for printer/shop projections;
++    their own production cost and payout are excluded.  Manager identity
++    redaction leaves financial data alone.
++    """
++    values: set[str] = set()
++    qr = _related_quote_request(quote_request=quote_request, job=job, quote=quote)
++    related_quote = _related_quote(job=job, quote=quote)
++    users = []
++    if qr is not None:
++        on_behalf = getattr(qr, "on_behalf_of", None)
++        created_by = getattr(qr, "created_by", None)
++        if on_behalf is not None:
++            users.append(on_behalf)
++        if created_by is not None and getattr(created_by, "role", "") == "client":
++            users.append(created_by)
++        for attribute in ("customer_name",):
++            _add_name(values, getattr(qr, attribute, None), include_first_name=include_first_name)
++        for attribute in ("customer_email",):
++            _add_text(values, getattr(qr, attribute, None))
++        for attribute in ("customer_phone",):
++            _add_phone(values, getattr(qr, attribute, None))
++        _collect_keyed_strings(
++            getattr(qr, "request_snapshot", None),
++            _CLIENT_IDENTITY_KEYS | _CLIENT_CONTACT_KEYS,
++            values,
++        )
++    if job is not None and getattr(job, "client", None) is not None:
++        users.append(getattr(job, "client"))
++    for user in users:
++        _user_values(user, values, include_first_name=include_first_name)
++
++    if include_client_total:
++        if job is not None:
++            _add_amount(values, getattr(job, "client_total", None))
++        if related_quote is not None:
++            _add_amount(values, getattr(related_quote, "total", None))
++            split = getattr(related_quote, "financial_split", None)
++            _add_amount(values, getattr(split, "client_total", None))
++            _add_amount(values, getattr(split, "broker_client_price", None))
++    if include_internal_financial:
++        if job is not None:
++            for field in _INTERNAL_JOB_FINANCIAL_FIELDS:
++                _add_amount(values, getattr(job, field, None))
++        if related_quote is not None:
++            _add_split_amounts(
++                getattr(related_quote, "financial_split", None),
++                values,
++                shop_visible=True,
++            )
++    return values
++
++
++def shop_privacy_values(
++    *,
++    quote_request=None,
++    job=None,
++    quote=None,
++    include_internal_financial: bool = True,
++) -> set[str]:
++    """Return shop identity and internal economics hidden from buyers/public."""
++    values: set[str] = set()
++    qr = _related_quote_request(quote_request=quote_request, job=job, quote=quote)
++    related_quote = _related_quote(job=job, quote=quote)
++    shop = _related_shop(quote_request=quote_request, job=job, quote=quote)
++    if shop is not None:
++        for attribute in (
++            "name",
++            "slug",
++            "business_email",
++            "public_email",
++            "address_line",
++        ):
++            _add_text(values, getattr(shop, attribute, None))
++        for attribute in ("phone_number", "public_whatsapp_number"):
++            _add_phone(values, getattr(shop, attribute, None))
++        owner = getattr(shop, "owner", None)
++        if owner is not None:
++            _add_text(values, getattr(owner, "email", None))
++            profile = getattr(owner, "profile", None)
++            _add_phone(values, getattr(profile, "phone", None))
++    if qr is not None:
++        _collect_keyed_strings(
++            getattr(qr, "request_snapshot", None), SHOP_IDENTITY_KEYS, values
++        )
++    if related_quote is not None:
++        _collect_keyed_strings(
++            getattr(related_quote, "response_snapshot", None), SHOP_IDENTITY_KEYS, values
++        )
++    if include_internal_financial:
++        if job is not None:
++            for field in _INTERNAL_JOB_FINANCIAL_FIELDS | {
++                "production_cost",
++                "production_base_price",
++                "shop_payout",
++            }:
++                _add_amount(values, getattr(job, field, None))
++        if related_quote is not None:
++            _add_split_amounts(
++                getattr(related_quote, "financial_split", None),
++                values,
++                shop_visible=False,
++                include_client_total=False,
++            )
++    return values
++
++
++def public_quote_privacy_values(*, quote_request=None, job=None, quote=None) -> set[str]:
++    """Values hidden from an anonymous share-link visitor.
++
++    The public contract permits a client's first name and the buyer price, but
++    not full identity/contact, shop identity, or internal economics.
++    """
++    values = shop_privacy_values(
++        quote_request=quote_request, job=job, quote=quote, include_internal_financial=True
++    )
++    values.update(
++        client_privacy_values(
++            quote_request=quote_request,
++            job=job,
++            quote=quote,
++            include_first_name=False,
++            include_client_total=False,
++            include_internal_financial=False,
++        )
++    )
++    return values
++
++
++def _redact_text(text: str, values: Iterable[str]) -> str:
++    result = text
++    # Longest first prevents a short phone/amount variant from partially
++    # replacing a longer value before the longer variant gets its turn.
++    for secret in sorted((value for value in values if value), key=len, reverse=True):
++        if re.fullmatch(r"[0-9+,.\s]+", secret):
++            pattern = rf"(?<![\d]){re.escape(secret)}(?![\d])"
++        else:
++            pattern = re.escape(secret)
++        result = re.sub(pattern, HIDDEN_VALUE, result, flags=re.IGNORECASE)
++    return result
++
++
++def _is_numeric_secret(value: Any, secrets: tuple[str, ...]) -> bool:
++    """Match JSON numbers without confusing them with nearby identifiers.
++
++    JSON snapshots may contain numbers rather than their string representations.
++    Compare their decimal values so ``5261.0`` and ``"5261.00"`` are treated
++    alike.  Only exact numeric values are candidates; unrelated IDs and
++    quantities remain untouched unless they are themselves the private value.
++    """
++    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
++        return False
++    try:
++        number = Decimal(str(value))
++    except (InvalidOperation, ValueError, TypeError):
++        return False
++    if not number.is_finite():
++        return False
++    for secret in secrets:
++        normalized = secret.strip().replace(",", "")
++        if normalized.startswith("+"):
++            normalized = normalized[1:]
++        if not re.fullmatch(r"\d+(?:\.\d+)?", normalized):
++            continue
++        try:
++            if number == Decimal(normalized):
++                return True
++        except InvalidOperation:
++            continue
++    return False
++
++
++def redact_private_values(
++    payload: Any,
++    values: Iterable[str],
++    *,
++    preserve_keys: Iterable[str] = (),
++) -> Any:
++    """Recursively redact sensitive strings and exact sensitive JSON numbers.
++
++    ``preserve_keys`` is for scalar fields that describe the viewer's own shop
++    or workflow source, not for arbitrary client/message fields.  It prevents a
++    short client first name (for example ``Pay``) from rewriting values such as
++    ``assigned_shop_name`` or ``direct_shop``.
++    """
++    secrets = tuple(values)
++    preserved = frozenset(preserve_keys)
++    if not secrets:
++        return payload
++    if isinstance(payload, dict):
++        redacted = {}
++        for key, child in payload.items():
++            new_key = _redact_text(key, secrets) if isinstance(key, str) else key
++            if isinstance(key, str) and key in preserved and not isinstance(child, (dict, list, tuple)):
++                redacted[new_key] = child
++            else:
++                redacted[new_key] = redact_private_values(
++                    child, secrets, preserve_keys=preserved
++                )
++        return redacted
++    if isinstance(payload, list):
++        return [redact_private_values(child, secrets, preserve_keys=preserved) for child in payload]
++    if isinstance(payload, tuple):
++        return tuple(redact_private_values(child, secrets, preserve_keys=preserved) for child in payload)
++    if isinstance(payload, str):
++        return _redact_text(payload, secrets)
++    if _is_numeric_secret(payload, secrets):
++        return HIDDEN_VALUE
++    return payload
++
++
++def redact_client_identity(
++    payload: Any,
++    *,
++    quote_request=None,
++    job=None,
++    quote=None,
++    financial: bool = True,
++    include_first_name: bool = True,
++) -> Any:
++    values = client_privacy_values(
++        quote_request=quote_request,
++        job=job,
++        quote=quote,
++        include_first_name=include_first_name,
++        include_client_total=financial,
++        include_internal_financial=financial,
++    )
++    return redact_private_values(
++        payload, values, preserve_keys=_CLIENT_REFERENCE_SAFE_KEYS
++    )
++
++
++def redact_shop_identity(payload: Any, *, quote_request=None, job=None, quote=None, financial: bool = True) -> Any:
++    values = shop_privacy_values(
++        quote_request=quote_request,
++        job=job,
++        quote=quote,
++        include_internal_financial=financial,
++    )
++    return redact_private_values(payload, values)
++
++
++def redact_public_quote(payload: Any, *, quote_request=None, job=None, quote=None) -> Any:
++    return redact_private_values(
++        payload,
++        public_quote_privacy_values(quote_request=quote_request, job=job, quote=quote),
++    )
++
++
++def redact_for_actor(
++    payload: Any,
++    *,
++    actor: str,
++    user=None,
++    quote_request=None,
++    job=None,
++    quote=None,
++) -> Any:
++    """Apply the value privacy law for one authenticated actor.
++
++    Managers keep full identity only when the existing escrow/origin
++    entitlement says they may have it.  Other roles receive the same projections
++    as their serializers, including for filenames and download headers.
++    """
++    if actor == OPS_ACTOR:
++        return payload
++    if actor == PARTNER_ACTOR:
++        entitled = False
++        if user is not None:
++            from accounts.services.client_visibility import manager_can_see_client_identity
++
++            entitled = manager_can_see_client_identity(
++                user,
++                client_user=(
++                    getattr(job, "client", None)
++                    if job is not None
++                    else None
++                ),
++                job=job,
++                quote_request=quote_request,
++            )
++        if entitled:
++            return payload
++        return redact_client_identity(
++            payload,
++            quote_request=quote_request,
++            job=job,
++            quote=quote,
++            financial=False,
++            include_first_name=False,
++        )
++    if actor == SHOP_ACTOR:
++        return redact_client_identity(payload, quote_request=quote_request, job=job, quote=quote)
++    if actor == CLIENT_ACTOR:
++        return redact_shop_identity(payload, quote_request=quote_request, job=job, quote=quote)
++    return redact_public_quote(payload, quote_request=quote_request, job=job, quote=quote)
++
++
++__all__ = [
++    "HIDDEN_VALUE",
++    "client_privacy_values",
++    "shop_privacy_values",
++    "public_quote_privacy_values",
++    "redact_private_values",
++    "redact_client_identity",
++    "redact_shop_identity",
++    "redact_public_quote",
++    "redact_for_actor",
++]
+diff --git a/api/quote_serializers.py b/api/quote_serializers.py
+index 0ab475f..4d4344d 100644
+--- a/api/quote_serializers.py
++++ b/api/quote_serializers.py
+@@ -40,6 +40,7 @@ from accounts.services.client_visibility import (
+ )
+ 
+ from .frontend_links import normalize_frontend_path
++from .privacy import redact_client_identity, redact_for_actor, redact_public_quote, redact_shop_identity
+ from .visibility import (
+     CLIENT_ACTOR,
+     OPS_ACTOR,
+@@ -263,6 +264,16 @@ class QuoteSummarySerializer(serializers.ModelSerializer):
+             "whatsapp_label",
+         ]
+ 
++    def to_representation(self, instance):
++        data = super().to_representation(instance)
++        request = self.context.get("request")
++        actor = resolve_actor(getattr(request, "user", None))
++        if actor == SHOP_ACTOR:
++            data = redact_client_identity(data, quote=instance)
++        elif actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote=instance)
++        return data
++
+     def get_status(self, obj):
+         return normalize_quote_response_status(obj.status)
+ 
+@@ -309,6 +320,17 @@ class QuoteRequestAttachmentSerializer(serializers.ModelSerializer):
+         model = QuoteRequestAttachment
+         fields = ["id", "download_url", "name", "created_at"]
+ 
++    def to_representation(self, instance):
++        data = super().to_representation(instance)
++        request = self.context.get("request")
++        user = getattr(request, "user", None)
++        return redact_for_actor(
++            data,
++            actor=resolve_actor(user),
++            user=user,
++            quote_request=getattr(instance, "quote_request", None),
++        )
++
+     def get_download_url(self, obj):
+         request = self.context.get("request")
+         path = reverse("quote-request-attachment-download", kwargs={"pk": obj.pk})
+@@ -372,6 +394,20 @@ class QuoteRequestMessageSerializer(serializers.ModelSerializer):
+         # Project based on role
+         return project_participant_name(raw_name, obj.sender_role, actor=actor)
+ 
++    def to_representation(self, instance):
++        data = super().to_representation(instance)
++        request = self.context.get("request")
++        actor = resolve_actor(getattr(request, "user", None))
++        if actor in {SHOP_ACTOR, PUBLIC_ACTOR}:
++            data = redact_client_identity(
++                data, quote_request=instance.quote_request, quote=instance.quote
++            )
++        elif actor == CLIENT_ACTOR:
++            data = redact_shop_identity(
++                data, quote_request=instance.quote_request, quote=instance.quote
++            )
++        return data
++
+ 
+ class QuoteInboxMessageSerializer(serializers.ModelSerializer):
+     quote_request_id = serializers.IntegerField(read_only=True)
+@@ -405,6 +441,20 @@ class QuoteInboxMessageSerializer(serializers.ModelSerializer):
+             "action_url",
+         ]
+ 
++    def to_representation(self, instance):
++        data = super().to_representation(instance)
++        request = self.context.get("request")
++        actor = resolve_actor(getattr(request, "user", None))
++        if actor in {SHOP_ACTOR, PUBLIC_ACTOR}:
++            data = redact_client_identity(
++                data, quote_request=instance.quote_request, quote=instance.quote
++            )
++        elif actor == CLIENT_ACTOR:
++            data = redact_shop_identity(
++                data, quote_request=instance.quote_request, quote=instance.quote
++            )
++        return data
++
+     def get_shop_name(self, obj):
+         request = self.context.get("request")
+         actor = resolve_actor(getattr(request, "user", None))
+@@ -707,11 +757,20 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
+         except Exception:
+             return None
+     def to_representation(self, instance):
+-        return _redact_quote_request_contact(
++        request = self.context.get("request")
++        data = _redact_quote_request_contact(
+             super().to_representation(instance),
+             instance=instance,
+-            request=self.context.get("request"),
++            request=request,
+         )
++        actor = resolve_actor(getattr(request, "user", None))
++        if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote_request=instance)
++        elif actor == SHOP_ACTOR:
++            for key in ("request_snapshot", "response_snapshot", "revised_pricing_snapshot"):
++                data.pop(key, None)
++            data = redact_client_identity(data, quote_request=instance)
++        return data
+ 
+     def get_latest_sent_quote(self, obj):
+         sq = obj.get_latest_quote()
+@@ -780,11 +839,20 @@ class QuoteRequestShopListSerializer(serializers.ModelSerializer):
+         except Exception:
+             return None
+     def to_representation(self, instance):
+-        return _redact_quote_request_contact(
++        request = self.context.get("request")
++        data = _redact_quote_request_contact(
+             super().to_representation(instance),
+             instance=instance,
+-            request=self.context.get("request"),
++            request=request,
+         )
++        actor = resolve_actor(getattr(request, "user", None))
++        if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote_request=instance)
++        elif actor == SHOP_ACTOR:
++            for key in ("request_snapshot", "response_snapshot", "revised_pricing_snapshot"):
++                data.pop(key, None)
++            data = redact_client_identity(data, quote_request=instance)
++        return data
+ 
+     def get_has_sent_quote(self, obj):
+         return obj.quotes.filter(status__in=[QuoteOfferStatus.SENT, QuoteOfferStatus.REVISED, QuoteOfferStatus.ACCEPTED]).exists()
+@@ -1400,7 +1468,7 @@ class QuoteSharePublicSerializer(serializers.Serializer):
+         """Instance is Quote. Build public dict from quote + quote_request."""
+         qr = instance.quote_request
+         items = instance.items.select_related("product").prefetch_related("finishings__finishing_rate")
+-        return {
++        data = {
+             "id": instance.id,
+             # Public share link: first name only, never the full name (law 37-41 default deny).
+             "customer_name": first_name_from_text(qr.customer_name),
+@@ -1414,3 +1482,4 @@ class QuoteSharePublicSerializer(serializers.Serializer):
+             "note": instance.note or "",
+             "items": QuoteShareItemPublicSerializer(items, many=True).data,
+         }
++        return redact_public_quote(data, quote=instance)
+diff --git a/api/quote_views.py b/api/quote_views.py
+index d4146e0..f54ce87 100644
+--- a/api/quote_views.py
++++ b/api/quote_views.py
+@@ -29,6 +29,7 @@ from .permissions import (
+ )
+ from rest_framework.response import Response
+ 
++from api.privacy import redact_client_identity, redact_for_actor, redact_shop_identity
+ from api.services.actor_serializer import select_actor_serializer
+ from common.renderers import ForceJSONNegotiationForActionsMixin, ForceJSONNegotiationMixin
+ from notifications.models import Notification
+@@ -48,7 +49,7 @@ from quotes.draft_pdf import pdf_unavailable_payload, render_calculator_draft_pd
+ from quotes.request_brief import build_quote_request_brief, build_quote_request_whatsapp_handoff
+ from shops.models import Shop
+ 
+-from .visibility import CLIENT_ACTOR, project_identity
++from .visibility import CLIENT_ACTOR, project_identity, resolve_actor
+ from .quote_serializers import (
+     QuoteInboxMessageSerializer,
+     QuoteRequestAttachmentSerializer,
+@@ -114,18 +115,26 @@ def _create_request_message(*, quote_request, sender=None, sender_role="system",
+ 
+ 
+ def _quote_request_brief_response(*, quote_request, viewer_role: str, include_buyer_contact: bool, request=None):
+-    return Response(
+-        build_quote_request_brief(
+-            quote_request,
+-            include_buyer_contact=include_buyer_contact,
+-            viewer_role=viewer_role,
+-            request=request,
+-        )
++    payload = build_quote_request_brief(
++        quote_request,
++        include_buyer_contact=include_buyer_contact,
++        viewer_role=viewer_role,
++        request=request,
+     )
++    if viewer_role in {"shop", "printer", "production"}:
++        payload = redact_client_identity(payload, quote_request=quote_request)
++    elif viewer_role in {"client", "buyer", "public"}:
++        payload = redact_shop_identity(payload, quote_request=quote_request)
++    return Response(payload)
+ 
+ 
+ def _quote_request_whatsapp_response(*, quote_request, viewer_role: str):
+-    return Response(build_quote_request_whatsapp_handoff(quote_request, viewer_role=viewer_role))
++    payload = build_quote_request_whatsapp_handoff(quote_request, viewer_role=viewer_role)
++    if viewer_role in {"shop", "printer", "production"}:
++        payload = redact_client_identity(payload, quote_request=quote_request)
++    elif viewer_role in {"client", "buyer", "public"}:
++        payload = redact_shop_identity(payload, quote_request=quote_request)
++    return Response(payload)
+ 
+ 
+ def _quote_request_pdf_response(*, quote_request):
+@@ -1150,10 +1159,16 @@ class QuoteRequestAttachmentDownloadView(ForceJSONNegotiationMixin, APIView):
+             return Response({"detail": "Not authorized."}, status=status.HTTP_403_FORBIDDEN)
+         if not attachment.file:
+             return Response({"detail": "File is not available for download."}, status=status.HTTP_404_NOT_FOUND)
++        filename = redact_for_actor(
++            attachment.name or attachment.file.name.rsplit("/", 1)[-1],
++            actor=resolve_actor(request.user),
++            user=request.user,
++            quote_request=attachment.quote_request,
++        )
+         return FileResponse(
+             attachment.file.open("rb"),
+             as_attachment=True,
+-            filename=attachment.name or attachment.file.name.rsplit("/", 1)[-1],
++            filename=filename,
+         )
+ 
+ 
+diff --git a/api/test_privacy_projection.py b/api/test_privacy_projection.py
+new file mode 100644
+index 0000000..286439d
+--- /dev/null
++++ b/api/test_privacy_projection.py
+@@ -0,0 +1,36 @@
++from decimal import Decimal
++
++from django.test import SimpleTestCase
++
++from api.privacy import HIDDEN_VALUE, redact_private_values
++
++
++class PrivateValueProjectionTests(SimpleTestCase):
++    def test_nested_numeric_sensitive_values_are_redacted(self):
++        payload = {
++            "deep": {
++                "production_cost": 5261.0,
++                "shop_payout": Decimal("5011.00"),
++                "client_total": 9137,
++                "unrelated_quantity": 42,
++            }
++        }
++
++        projected = redact_private_values(
++            payload,
++            {"5261", "5261.00", "5011", "5011.00", "9137", "9137.00"},
++        )
++
++        self.assertEqual(projected["deep"]["production_cost"], HIDDEN_VALUE)
++        self.assertEqual(projected["deep"]["shop_payout"], HIDDEN_VALUE)
++        self.assertEqual(projected["deep"]["client_total"], HIDDEN_VALUE)
++        self.assertEqual(projected["deep"]["unrelated_quantity"], 42)
++
++    def test_string_projection_still_redacts_nested_values_and_keys(self):
++        projected = redact_private_values(
++            {"note": "Private Client, private@example.com", "private@example.com": "value"},
++            {"Private Client", "private@example.com"},
++        )
++
++        self.assertEqual(projected["note"], f"{HIDDEN_VALUE}, {HIDDEN_VALUE}")
++        self.assertEqual(projected[HIDDEN_VALUE], "value")
+diff --git a/api/workflow_serializers.py b/api/workflow_serializers.py
+index 9059b71..b3b950e 100644
+--- a/api/workflow_serializers.py
++++ b/api/workflow_serializers.py
+@@ -12,11 +12,13 @@ from accounts.services.client_visibility import (
+     manager_can_see_client_identity,
+     scrub_client_pii,
+ )
++from api.privacy import redact_client_identity, redact_for_actor, redact_public_quote, redact_shop_identity
+ from api.visibility import (
+     BUYER_ANONYMOUS_FORBIDDEN_RESPONSE_KEYS,
+     CLIENT_ACTOR,
+     OPS_ACTOR,
+     PARTNER_ACTOR,
++    PUBLIC_ACTOR,
+     SHOP_ACTOR,
+     project_client_counterparty_name,
+     project_client_identity,
+@@ -125,6 +127,7 @@ def _quote_financial_split_client_total(quote):
+ from quotes.turnaround import estimate_turnaround, legacy_days_from_hours
+ from shops.models import Shop
+ from accounts.services.system_accounts import is_system_account
++from accounts.services.roles import get_request_active_role, resolve_user_roles
+ from .serializers import QuoteItemReadSerializer
+ from .quote_serializers import QuoteItemCustomerSerializer, QuoteRequestAttachmentSerializer
+ 
+@@ -1315,6 +1318,10 @@ class QuoteRequestReadSerializer(serializers.ModelSerializer):
+                 data["customer_phone"] = ""
+                 if isinstance(data.get("request_snapshot"), dict):
+                     data["request_snapshot"] = scrub_client_pii(data["request_snapshot"], visible=False)
++        if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote_request=instance)
++        elif actor == SHOP_ACTOR:
++            data = redact_client_identity(data, quote_request=instance)
+         return data
+ 
+     def get_latest_response(self, obj):
+@@ -1429,6 +1436,10 @@ class DashboardQuoteRequestSummarySerializer(serializers.ModelSerializer):
+                 data["customer_phone"] = ""
+                 if isinstance(data.get("request_snapshot"), dict):
+                     data["request_snapshot"] = scrub_client_pii(data["request_snapshot"], visible=False)
++        if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote_request=instance)
++        elif actor == SHOP_ACTOR:
++            data = redact_client_identity(data, quote_request=instance)
+         return data
+ 
+     def get_latest_response(self, obj):
+@@ -1584,6 +1595,7 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
+ 
+     def to_representation(self, instance):
+         data = super().to_representation(instance)
++        request = self.context.get("request")
+         actor = self._visibility_actor(instance)
+         if actor != OPS_ACTOR:
+             data.pop("response_snapshot", None)
+@@ -1591,6 +1603,19 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
+         if actor == CLIENT_ACTOR:
+             for key in ("shop", "shop_name", "shop_slug"):
+                 data.pop(key, None)
++        user = getattr(request, "user", None)
++        if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote=instance)
++        elif actor == SHOP_ACTOR:
++            data = redact_client_identity(data, quote=instance)
++        elif actor == PARTNER_ACTOR:
++            data = redact_for_actor(
++                data,
++                actor=actor,
++                user=user,
++                quote=instance,
++                quote_request=instance.quote_request,
++            )
+         return data
+ 
+     def get_status(self, obj):
+@@ -1645,9 +1670,17 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
+         if user and getattr(user, "is_authenticated", False):
+             if getattr(user, "is_staff", False):
+                 return OPS_ACTOR
++            roles = set(resolve_user_roles(user))
++            active_role = get_request_active_role(request)
++            if active_role == "partner" and "partner" in roles:
++                return PARTNER_ACTOR
++            if active_role == "production" and "production" in roles:
++                return SHOP_ACTOR
++            if active_role == "client" and "client" in roles:
++                return CLIENT_ACTOR
+             if getattr(user, "id", None) == obj.shop.owner_id:
+                 return SHOP_ACTOR
+-            if getattr(user, "role", None) == "broker":
++            if "partner" in roles:
+                 return PARTNER_ACTOR
+         return CLIENT_ACTOR
+ 
+@@ -1745,6 +1778,28 @@ class QuoteConversationMessageSerializer(serializers.ModelSerializer):
+             "updated_at",
+         ]
+ 
++    def to_representation(self, instance):
++        data = super().to_representation(instance)
++        request = self.context.get("request")
++        actor = resolve_actor(getattr(request, "user", None))
++        if actor in {SHOP_ACTOR, PUBLIC_ACTOR}:
++            data = redact_client_identity(
++                data, quote_request=instance.quote_request, quote=instance.quote
++            )
++        elif actor == CLIENT_ACTOR:
++            data = redact_shop_identity(
++                data, quote_request=instance.quote_request, quote=instance.quote
++            )
++        elif actor == PARTNER_ACTOR:
++            data = redact_for_actor(
++                data,
++                actor=actor,
++                user=getattr(request, "user", None),
++                quote_request=instance.quote_request,
++                quote=instance.quote,
++            )
++        return data
++
+     def get_sender_name(self, obj):
+         sender = obj.sender
+         if not sender:
+@@ -1891,6 +1946,16 @@ class ClientResponseListItemSerializer(serializers.ModelSerializer):
+             "updated_at",
+         ]
+ 
++    def to_representation(self, instance):
++        data = super().to_representation(instance)
++        # The payment block belongs to the signed-in buyer and deliberately
++        # includes the payer's own phone for retry. Do not treat that phone as
++        # a shop-contact value when a shop happens to use the same number.
++        payment = data.pop("payment", None)
++        data = redact_shop_identity(data, quote=instance)
++        data["payment"] = payment
++        return data
++
+     def _request(self, obj):
+         return obj.quote_request
+ 
+@@ -2265,6 +2330,8 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
+                 data["customer_email"] = ""
+                 data["customer_phone"] = ""
+                 data["request_snapshot"] = scrub_client_pii(data.get("request_snapshot"), visible=False)
++        if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote_request=instance)
+         return data
+ 
+ 
+diff --git a/jobs/action_resolver.py b/jobs/action_resolver.py
+index 3770ca1..7f336e7 100644
+--- a/jobs/action_resolver.py
++++ b/jobs/action_resolver.py
+@@ -362,7 +362,9 @@ def _target_route(key: str, job: ManagedJob, viewer_role: str) -> str | None:
+         "coordinate_delivery",
+     ):
+         return f"/app/manager/jobs/{job_id}"
+-    if key in ("accept_job", "start_printing", "advance_production", "pass_qc", "mark_dispatched"):
++    if key == "pass_qc":
++        return f"/app/manager/jobs/{job_id}"
++    if key in ("accept_job", "start_printing", "advance_production", "mark_dispatched"):
+         return f"/app/printer/jobs/{assignment_id}" if assignment_id else "/app/printer"
+     return None
+ 
+@@ -461,9 +463,29 @@ def resolve_next_step(job: ManagedJob, viewer_role: str) -> dict[str, Any]:
+         key = "none"
+     if status == ManagedJobStatus.DELIVERED and viewer_role == BUYER:
+         key = "confirm_delivery"
++
++    printer_action = _printer_next_action(job) if viewer_role in {MANAGER, PRINTER} else {}
++    awaiting_manager_qc = bool(
++        status in {ManagedJobStatus.IN_PRODUCTION, ManagedJobStatus.FINISHING}
++        and str(printer_action.get("stage_key") or "") == "quality_check"
++        and str(printer_action.get("action") or "") in {"", "none"}
++        and not getattr(job, "production_issue_flag", False)
++    )
++    if awaiting_manager_qc:
++        if viewer_role == MANAGER:
++            owner_role = MANAGER
++            key = "pass_qc"
++        elif viewer_role == PRINTER:
++            # The printer has finished its own work; the manager now owns QC.
++            owner_role = MANAGER
++            key = "none"
++
+     is_mine = owner_role == viewer_role and owner_role != NONE and key != "none"
+     completed = status == ManagedJobStatus.COMPLETED
+-    printer_action = _printer_next_action(job) if viewer_role == PRINTER else {}
++    if viewer_role == PRINTER:
++        # Keep the printer projection's local action available for labels and
++        # attention reasons without giving it permission to pass QC.
++        printer_action = _printer_next_action(job)
+     label = _next_action_label(key, status, viewer_role)
+     if key != "none" and viewer_role == PRINTER:
+         if key == "mark_dispatched":
+diff --git a/jobs/assignment_services.py b/jobs/assignment_services.py
+index a792505..15d05fe 100644
+--- a/jobs/assignment_services.py
++++ b/jobs/assignment_services.py
+@@ -299,6 +299,17 @@ def mark_assignment_ready(*, assignment: JobAssignment, actor=None, note: str =
+         allowed={JobAssignmentStatus.IN_PRODUCTION, JobAssignmentStatus.FINISHING},
+         action="mark assignment ready",
+     )
++    # Do not let the legacy endpoint skip the manager's QC decision. The
++    # one-action printer workflow owns this transition after approval.
++    from jobs.printer_workflow import PrinterWorkflowError, build_printer_progress
++
++    progress = build_printer_progress(assignment)
++    if progress.get("current_stage") == "quality_check":
++        raise PrinterWorkflowError(
++            "The job manager must approve the quality check before the printer can continue.",
++            status_code=403,
++            code="manager_qc_approval_required",
++        )
+     assignment = _transition_assignment(
+         assignment=assignment,
+         actor=actor,
+diff --git a/jobs/auto_payouts.py b/jobs/auto_payouts.py
+index 792b173..cea3ef4 100644
+--- a/jobs/auto_payouts.py
++++ b/jobs/auto_payouts.py
+@@ -76,6 +76,7 @@ from jobs.payout_state import (
+ )
+ from payments.b2c import B2CAmbiguous, B2CNotSent, get_b2c_client
+ from payments.models import Payment
++from payments.states import job_has_payment_review
+ 
+ logger = logging.getLogger("payments")
+ 
+@@ -200,10 +201,11 @@ def _job_payments(job: ManagedJob):
+ 
+ 
+ def payment_verified(job: ManagedJob) -> bool:
+-    payments = _job_payments(job)
+-    if payments.filter(status=Payment.STATUS_NEEDS_REVIEW).exists():
++    # Check STK rows too: a second debit can be under review even when an
++    # earlier callback marked the canonical payment paid.
++    if job_has_payment_review(job):
+         return False
+-    return payments.filter(status=Payment.STATUS_PAID).exists()
++    return _job_payments(job).filter(status=Payment.STATUS_PAID).exists()
+ 
+ 
+ def dispute_open(job: ManagedJob) -> bool:
+diff --git a/jobs/card_views.py b/jobs/card_views.py
+index 5b869da..760d7d4 100644
+--- a/jobs/card_views.py
++++ b/jobs/card_views.py
+@@ -111,7 +111,7 @@ class ManagedJobCardView(APIView):
+         return Response(build_job_card(job, viewer_role=viewer_role, user=request.user))
+ 
+ 
+-PRINTER_ACTION_CODES = {"accept_job", "start_printing", "advance_production", "pass_qc"}
++PRINTER_ACTION_CODES = {"accept_job", "start_printing", "advance_production"}
+ 
+ 
+ def _recent_action(*, job: ManagedJob, code: str, user) -> bool:
+@@ -143,6 +143,21 @@ def _perform_next_action(*, job: ManagedJob, request, code: str, note: str) -> b
+         .first()
+     )
+ 
++    if code == "pass_qc":
++        # Quality approval belongs to the manager, not to the printer who
++        # produced the work. The workflow service repeats this authorization
++        # check so direct callers cannot bypass the card endpoint.
++        if assignment is None:
++            raise ValidationError("This job has no active production assignment.")
++        _assignment, _progress, applied = advance_printer_job(
++            assignment=assignment,
++            actor=user,
++            expected_stage="quality_check",
++            request_id=f"card-next:{job.id}:{code}:quality_check",
++            manager_qc=True,
++        )
++        return bool(applied)
++
+     if code in PRINTER_ACTION_CODES:
+         if assignment is None:
+             raise ValidationError("This job has no active production assignment.")
+@@ -292,6 +307,14 @@ class ManagedJobNextActionView(APIView):
+                 {"detail": "A next_action code is required.", "code": "code_required"},
+                 status=status.HTTP_400_BAD_REQUEST,
+             )
++        if viewer_role == "printer" and code == "pass_qc":
++            return Response(
++                {
++                    "detail": "The job manager must approve the quality check.",
++                    "code": "manager_qc_approval_required",
++                },
++                status=status.HTTP_403_FORBIDDEN,
++            )
+ 
+         resolver_role = "manager" if viewer_role == "admin" else viewer_role
+         step = resolve_next_step(job, resolver_role)
+diff --git a/jobs/managed_job_actor_serializers.py b/jobs/managed_job_actor_serializers.py
+index b5cff0c..afd4d5d 100644
+--- a/jobs/managed_job_actor_serializers.py
++++ b/jobs/managed_job_actor_serializers.py
+@@ -1,6 +1,7 @@
+ from rest_framework import serializers
+ 
+-from api.visibility import SHOP_ACTOR, strip_forbidden_keys
++from api.privacy import redact_client_identity, redact_for_actor, redact_shop_identity
++from api.visibility import PARTNER_ACTOR, SHOP_ACTOR, strip_forbidden_keys
+ from jobs.artwork_workflow import get_artwork_workflow_payload
+ from jobs.timing import timing_fields
+ from services.pricing.role_projection import (
+@@ -56,16 +57,17 @@ class ManagedJobClientSerializer(serializers.Serializer):
+     def to_representation(self, instance):
+         from quotes.quote_actor_serializers import QuoteClientSerializer
+ 
+-        return {
++        data = {
+             "id": instance.id,
+             "status": instance.status,
+             "tracking_status": instance.status,
+             "expected_delivery": instance.requested_delivery_time or instance.ready_at,
+             "current_status_event": _current_event(instance),
+-            "quote": QuoteClientSerializer(instance.source_quote).data if instance.source_quote_id else None,
++            "quote": QuoteClientSerializer(instance.source_quote, context=self.context).data if instance.source_quote_id else None,
+             "timing": _timing(instance, ROLE_BUYER),
+             "artwork_workflow": get_artwork_workflow_payload(instance),
+         }
++        return redact_shop_identity(data, job=instance)
+ 
+ 
+ class ManagedJobBrokerSerializer(serializers.Serializer):
+@@ -74,8 +76,8 @@ class ManagedJobBrokerSerializer(serializers.Serializer):
+ 
+         split = getattr(getattr(instance, "source_quote", None), "financial_split", None)
+         shop = getattr(instance, "assigned_shop", None)
+-        return {
+-            **ManagedJobClientSerializer(instance).data,
++        data = {
++            **ManagedJobClientSerializer(instance, context=self.context).data,
+             "assignment": instance.assignment_status,
+             "financial_split": QuoteFinancialSplitBrokerSerializer(split).data if split else None,
+             "sourced_shop_identity": {
+@@ -86,6 +88,13 @@ class ManagedJobBrokerSerializer(serializers.Serializer):
+             "timing": _timing(instance, ROLE_MANAGER),
+             "artwork_workflow": get_artwork_workflow_payload(instance),
+         }
++        request = self.context.get("request")
++        return redact_for_actor(
++            data,
++            actor=PARTNER_ACTOR,
++            user=getattr(request, "user", None),
++            job=instance,
++        )
+ 
+ 
+ class ManagedJobShopSerializer(serializers.Serializer):
+@@ -93,7 +102,7 @@ class ManagedJobShopSerializer(serializers.Serializer):
+         assignment = instance.assignments.filter(reassigned_from__isnull=True).first()
+         split = getattr(getattr(instance, "source_quote", None), "financial_split", None)
+         shop_payout = getattr(assignment, "shop_payout", None) or getattr(split, "shop_payout", None)
+-        return {
++        data = {
+             "id": instance.id,
+             "status": instance.status,
+             "assigned_specs": strip_forbidden_keys(instance.operational_snapshot, SHOP_ACTOR),
+@@ -105,6 +114,7 @@ class ManagedJobShopSerializer(serializers.Serializer):
+             "timing": _timing(instance, ROLE_PRINTER),
+             "artwork_workflow": _printer_artwork_workflow(instance),
+         }
++        return redact_client_identity(data, job=instance)
+ 
+ 
+ class ManagedJobAdminSerializer(serializers.Serializer):
+diff --git a/jobs/payout_services.py b/jobs/payout_services.py
+index cfd10a4..e220544 100644
+--- a/jobs/payout_services.py
++++ b/jobs/payout_services.py
+@@ -15,6 +15,7 @@ from jobs.models import ManagedJob, ManagedJobPayout
+ from jobs.payout_rollup import all_expected_payouts_released
+ from jobs.payout_state import SOURCE_MANUAL, assert_manual_release_allowed, transition
+ from payments.models import Payment
++from payments.states import job_has_payment_review, job_payment_rows
+ 
+ 
+ RELEASE_ALLOWED_JOB_STATUSES = {ManagedJobStatus.READY, ManagedJobStatus.COMPLETED}
+@@ -32,12 +33,19 @@ def _money(value) -> Decimal:
+ 
+ 
+ def _has_confirmed_payment(managed_job: ManagedJob) -> bool:
++    # A stored job flag is not enough when a newer payment needs review. Keep
++    # the legacy stored-status fallback, but a hold created by resolving a
++    # previously confirmed payment failed must not authorize release.
++    if job_has_payment_review(managed_job):
++        return False
++    if getattr(managed_job, "payout_hold", False):
++        from payments.states import PaymentState, canonical_job_payment_state
++
++        if canonical_job_payment_state(managed_job) != PaymentState.PAID:
++            return False
+     if str(managed_job.payment_status) in PAYMENT_CONFIRMED_STATUSES:
+         return True
+-    if managed_job.canonical_payments.filter(status=Payment.STATUS_PAID).exists():
+-        return True
+-    source_quote = getattr(managed_job, "source_quote", None)
+-    return bool(source_quote and source_quote.payments.filter(status=Payment.STATUS_PAID).exists())
++    return job_payment_rows(managed_job).filter(status=Payment.STATUS_PAID).exists()
+ 
+ 
+ def _release_reference(managed_job: ManagedJob, role: str) -> str:
+@@ -172,7 +180,11 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
+         .select_related("broker", "assigned_shop", "assigned_shop__owner", "source_quote")
+         .get(pk=managed_job.pk)
+     )
+-    if managed_job.payout_hold:
++    if (
++        managed_job.payout_hold
++        or managed_job.dispute_open
++        or str(managed_job.status) == ManagedJobStatus.DISPUTED
++    ):
+         raise ValidationError("Payout is on hold for this job.")
+     if str(managed_job.status) not in RELEASE_ALLOWED_JOB_STATUSES:
+         raise ValidationError("Payout can only be released after the job is ready or completed.")
+diff --git a/jobs/printer_workflow.py b/jobs/printer_workflow.py
+index 3dadb22..27b9e25 100644
+--- a/jobs/printer_workflow.py
++++ b/jobs/printer_workflow.py
+@@ -370,14 +370,28 @@ def build_printer_progress(assignment: JobAssignment, *, now: datetime | None =
+         elif state in {"in_progress", "current"}:
+             previous_done = False
+             if next_action is None and paid and not finished_job and not locked:
+-                action = "completed" if state == "in_progress" or plan.is_single else "started"
+-                next_action = {
+-                    "stage_key": plan.key,
+-                    "stage_label": plan.label,
+-                    "action": action,
+-                    "label": _canonical_action_label(plan, action),
+-                    "kind": "accept" if plan.kind == "accept" else "advance",
+-                }
++                if plan.key == "quality_check":
++                    # The printer finishes production, but the manager owns the
++                    # decision to pass the work. Do not advertise a printer
++                    # action here; the manager card projects ``pass_qc`` from
++                    # the action resolver instead.
++                    action = "none"
++                    next_action = {
++                        "stage_key": plan.key,
++                        "stage_label": plan.label,
++                        "action": action,
++                        "label": "Waiting for manager quality approval",
++                        "kind": "none",
++                    }
++                else:
++                    action = "completed" if state == "in_progress" or plan.is_single else "started"
++                    next_action = {
++                        "stage_key": plan.key,
++                        "stage_label": plan.label,
++                        "action": action,
++                        "label": _canonical_action_label(plan, action),
++                        "kind": "accept" if plan.kind == "accept" else "advance",
++                    }
+         stages.append(row)
+ 
+     total_taken = sum(int(stage["time_taken_minutes"] or 0) for stage in stages)
+@@ -447,6 +461,18 @@ def _require_printer(assignment: JobAssignment, actor) -> None:
+         raise PrinterWorkflowError("Only the printer assigned to this job can update it.", status_code=403)
+ 
+ 
++def _require_manager_qc(assignment: JobAssignment, actor) -> None:
++    """Only the job's manager (or platform staff) may approve finished work."""
++    job = assignment.managed_job
++    is_staff = bool(getattr(actor, "is_staff", False) or getattr(actor, "is_superuser", False))
++    if not is_staff and getattr(job, "broker_id", None) != getattr(actor, "id", None):
++        raise PrinterWorkflowError(
++            "Only the job's manager can approve the quality check.",
++            status_code=403,
++            code="manager_qc_approval_required",
++        )
++
++
+ def _require_paid(job: ManagedJob) -> None:
+     if str(job.payment_status or "") not in PAID_PAYMENT_STATUSES:
+         raise PrinterWorkflowError("This job is not paid yet, so it cannot enter production.", status_code=400)
+@@ -555,13 +581,19 @@ def advance_printer_job(
+     expected_stage: str | None = None,
+     request_id: str | None = None,
+     client_timestamp: str | None = None,
++    manager_qc: bool = False,
+ ) -> tuple[JobAssignment, dict[str, Any], bool]:
+     """Advance one stage. Returns ``(assignment, progress, applied)``.
+ 
+     ``applied`` is False for an idempotent replay (same request id, same
+-    expected stage already completed, or an obvious double tap).
++    expected stage already completed, or an obvious double tap). The optional
++    ``manager_qc`` path is deliberately separate: it can only complete the
++    quality-check stage for the job's manager, never for a printer.
+     """
+-    _require_printer(assignment, actor)
++    if manager_qc:
++        _require_manager_qc(assignment, actor)
++    else:
++        _require_printer(assignment, actor)
+     job = ManagedJob.objects.select_for_update().get(pk=assignment.managed_job_id)
+     assignment = (
+         JobAssignment.objects.select_for_update(of=("self",))
+@@ -576,15 +608,35 @@ def advance_printer_job(
+ 
+     now = timezone.now()
+     progress = build_printer_progress(assignment, now=now)
+-    action = progress["next_action"] or {}
+-    if action.get("kind") == "none":
+-        return assignment, progress, False
+-
+     if _already_processed(job, request_id=request_id):
+         return assignment, build_printer_progress(assignment, now=now), False
+ 
+-    stage_key = str(action.get("stage_key") or "")
+-    stage_action = str(action.get("action") or "")
++    current_stage = str(progress.get("current_stage") or "")
++    if manager_qc and getattr(job, "production_issue_flag", False):
++        raise PrinterWorkflowError(
++            "Resolve the reported production issue before approving the quality check.",
++            status_code=400,
++            code="production_issue_open",
++        )
++    if manager_qc and current_stage != "quality_check":
++        raise PrinterWorkflowError(
++            "There is no quality check awaiting manager approval.",
++            status_code=409,
++            code="wrong_action",
++        )
++    if not manager_qc and current_stage == "quality_check":
++        raise PrinterWorkflowError(
++            "The job manager must approve the quality check before the printer can continue.",
++            status_code=403,
++            code="manager_qc_approval_required",
++        )
++
++    action = progress["next_action"] or {}
++    if action.get("kind") == "none" and not manager_qc:
++        return assignment, progress, False
++
++    stage_key = str(action.get("stage_key") or ("quality_check" if manager_qc else ""))
++    stage_action = "completed" if manager_qc else str(action.get("action") or "")
+     if expected_stage:
+         if expected_stage != stage_key:
+             prior = next((stage for stage in progress["stages"] if stage["key"] == expected_stage), None)
+@@ -650,8 +702,8 @@ def advance_printer_job(
+         stage=_canonical_job_stage(stage_key),
+         event=event_name,
+         actor=actor,
+-        actor_role="printer",
+-        source=JobEvent.SOURCE_PRINTER,
++        actor_role="manager" if manager_qc else "printer",
++        source=JobEvent.SOURCE_MANAGER if manager_qc else JobEvent.SOURCE_PRINTER,
+         occurred_at=now,
+         metadata=metadata,
+     )
+diff --git a/jobs/serializers.py b/jobs/serializers.py
+index a198c51..3662932 100644
+--- a/jobs/serializers.py
++++ b/jobs/serializers.py
+@@ -4,6 +4,7 @@ from decimal import Decimal
+ from django.urls import reverse
+ from rest_framework import serializers
+ 
++from api.privacy import redact_client_identity, redact_for_actor, redact_shop_identity
+ from api.visibility import (
+     CLIENT_ACTOR,
+     OPS_ACTOR,
+@@ -404,6 +405,9 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
+         if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
+             data.pop("assigned_shop", None)
+             data.pop("shop_name", None)
++            data = redact_shop_identity(data, job=instance.managed_job)
++        elif actor == SHOP_ACTOR:
++            data = redact_client_identity(data, job=instance.managed_job)
+         return data
+ 
+     def get_workflow_projection(self, obj):
+@@ -468,6 +472,9 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
+                 actions.append("mark_ready")
+             return actions
+         if status == "finishing":
++            current_stage = self._printer_progress(obj).get("current_stage")
++            if current_stage in {"quality_check", "ready_for_dispatch"}:
++                return []
+             return ["upload_proof", "mark_ready"]
+         if status == "ready":
+             # Prompt 7: the shop dispatches with a handover code; only the
+@@ -692,6 +699,17 @@ class JobFileSerializer(serializers.ModelSerializer):
+             "download_url",
+         ]
+ 
++    def to_representation(self, instance):
++        data = super().to_representation(instance)
++        request = self.context.get("request")
++        user = getattr(request, "user", None)
++        return redact_for_actor(
++            data,
++            actor=resolve_actor(user),
++            user=user,
++            job=getattr(instance, "managed_job", None),
++        )
++
+     def get_download_url(self, obj):
+         request = self.context.get("request")
+         path = reverse("job-file-download", kwargs={"pk": obj.pk})
+diff --git a/jobs/test_action_targets.py b/jobs/test_action_targets.py
+index bd6b562..a7df85c 100644
+--- a/jobs/test_action_targets.py
++++ b/jobs/test_action_targets.py
+@@ -29,7 +29,7 @@ TARGET_CASES = {
+     "accept_job": r"^/app/printer/jobs/\d+$",
+     "start_printing": r"^/app/printer/jobs/\d+$",
+     "advance_production": r"^/app/printer/jobs/\d+$",
+-    "pass_qc": r"^/app/printer/jobs/\d+$",
++    "pass_qc": r"^/app/manager/jobs/\d+$",
+     "mark_dispatched": r"^/app/printer/jobs/\d+$",
+ }
+ 
+diff --git a/jobs/test_auto_payouts.py b/jobs/test_auto_payouts.py
+index 302d2a4..deb9dc7 100644
+--- a/jobs/test_auto_payouts.py
++++ b/jobs/test_auto_payouts.py
+@@ -28,7 +28,7 @@ from jobs.choices import JobAssignmentStatus, ManagedJobExceptionStatus, Managed
+ from jobs.models import JobAssignment, ManagedJob, ManagedJobPayout
+ from jobs.payout_services import release_managed_job_payouts
+ from payments.b2c import B2CAmbiguous, B2CNotSent
+-from payments.models import Payment
++from payments.models import MpesaSTKRequest, Payment
+ from payments.testing import DARAJA_TEST_PEER_IP, daraja_callback_path
+ from pricing.models import PlatformFeePolicy
+ from quotes.choices import QuoteOfferStatus, QuoteStatus
+@@ -361,6 +361,25 @@ class BlockedCasesPayNothingTests(AutoPayoutBase):
+         self.assertEqual(fake.calls, [])
+         self.assertEqual({r.waiting_reason for r in self.payouts().values()}, {auto_payouts.WAIT_PAYMENT_NOT_VERIFIED})
+ 
++    def test_stk_review_blocks_auto_and_manual_payouts_even_with_paid_row(self):
++        payment = Payment.objects.get(managed_job=self.job, status=Payment.STATUS_PAID)
++        MpesaSTKRequest.objects.create(
++            payment=payment,
++            phone_number="254700000000",
++            amount=payment.amount,
++            checkout_request_id="AP-SECOND-DEBIT-REVIEW",
++            status=MpesaSTKRequest.STATUS_NEEDS_REVIEW,
++        )
++        fake, _summary = self.run_payouts()
++        self.assertEqual(fake.calls, [])
++        self.assertEqual(
++            {row.waiting_reason for row in self.payouts().values()},
++            {auto_payouts.WAIT_PAYMENT_NOT_VERIFIED},
++        )
++        with self.assertRaises(ValidationError):
++            release_managed_job_payouts(managed_job=self.job, released_by=self.admin)
++        self.assertFalse(P.objects.filter(managed_job=self.job, status=P.STATUS_RELEASED).exists())
++
+     def test_amount_mismatch_between_job_and_split(self):
+         ManagedJob.objects.filter(pk=self.job.pk).update(broker_payout=Decimal("300.00"))
+         fake, _ = self.run_payouts()
+diff --git a/jobs/test_job_problems.py b/jobs/test_job_problems.py
+index 2d471c0..fd90828 100644
+--- a/jobs/test_job_problems.py
++++ b/jobs/test_job_problems.py
+@@ -33,7 +33,12 @@ class JobProblemTests(Base):
+         job = self._job()
+         assignment = self._assignment(job)
+         for _ in range(12):
+-            if build_printer_progress(assignment)["next_action"].get("action") in (None, "none", ""):
++            progress = build_printer_progress(assignment)
++            if progress.get("current_stage") == "quality_check":
++                self._approve_qc(job)
++                assignment = JobAssignment.objects.get(pk=assignment.pk)
++                continue
++            if progress["next_action"].get("action") in (None, "none", ""):
+                 break
+             self.assertEqual(self._post(assignment).status_code, 200)
+             assignment = JobAssignment.objects.get(pk=assignment.pk)
+@@ -57,9 +62,18 @@ class JobProblemTests(Base):
+         self.assertEqual(self._card(job, self.printer)["problem"]["note"], "Colours too dark on the back")
+         self.assertIsNone(self._card(job, self.buyer)["problem"])
+         self.assertIn("sent_back_to_print", self._keys(self.printer))
+-        # The second run goes through every step again, and then nothing is open.
+-        for _ in range(8):
+-            self._post(assignment)
++        # The second run goes through every step again, including the
++        # manager's fresh QC decision, and then nothing is open.
++        for _ in range(12):
++            progress = build_printer_progress(assignment)
++            if progress.get("current_stage") == "quality_check":
++                self._approve_qc(job)
++                assignment = JobAssignment.objects.get(pk=assignment.pk)
++                continue
++            if progress["next_action"].get("action") in (None, "none", ""):
++                break
++            self.assertEqual(self._post(assignment).status_code, 200)
++            assignment = JobAssignment.objects.get(pk=assignment.pk)
+         job.refresh_from_db()
+         self.assertEqual(job.status, ManagedJobStatus.READY)
+         self.assertIsNone(self._card(job, self.manager)["problem"])
+diff --git a/jobs/test_manager_qc_gate.py b/jobs/test_manager_qc_gate.py
+new file mode 100644
+index 0000000..d1165e5
+--- /dev/null
++++ b/jobs/test_manager_qc_gate.py
+@@ -0,0 +1,131 @@
++"""Regression coverage for the manager-owned quality-check boundary."""
++
++from accounts.models import UserProfile
++from jobs.choices import JobAssignmentStatus, ManagedJobStatus
++from jobs.models import JobAssignment, JobEvent
++from jobs.printer_workflow import build_printer_progress
++from jobs.test_stage1b_actions import Stage1BActionBase
++
++
++class ManagerQualityCheckGateTests(Stage1BActionBase):
++    def setUp(self):
++        super().setUp()
++        UserProfile.objects.update_or_create(
++            user=self.manager,
++            defaults={"manager_verified": True, "broker_profile_active": True},
++        )
++
++    def test_printer_cannot_pass_own_qc_or_use_legacy_ready_route(self):
++        job, assignment = self.make_qc_job()
++        self.api.force_authenticate(self.printer)
++
++        response = self.api.post(
++            f"/api/managed-jobs/{job.id}/actions/next/",
++            {"code": "pass_qc"},
++            format="json",
++            HTTP_X_PRINTY_ACTIVE_ROLE="production",
++        )
++        self.assertEqual(response.status_code, 403, response.content)
++        self.assertEqual(response.json()["code"], "manager_qc_approval_required")
++
++        legacy = self.api.post(
++            f"/api/job-assignments/{assignment.id}/mark-ready/",
++            {},
++            format="json",
++        )
++        self.assertEqual(legacy.status_code, 403, legacy.content)
++        assignment.refresh_from_db()
++        job.refresh_from_db()
++        self.assertEqual(assignment.status, JobAssignmentStatus.FINISHING)
++        self.assertEqual(job.status, ManagedJobStatus.FINISHING)
++        self.assertFalse(
++            JobEvent.objects.filter(
++                managed_job=job,
++                event=JobEvent.STAGE_COMPLETED,
++                metadata__printer_stage="quality_check",
++            ).exists()
++        )
++
++        listing = self.api.get("/api/shop/assignments/")
++        row = next(item for item in listing.json() if item["id"] == assignment.id)
++        self.assertEqual(row["printer_action"]["action"], "none")
++        self.assertNotIn("mark_ready", row["next_allowed_actions"])
++
++    def test_manager_approves_qc_then_printer_can_mark_ready(self):
++        job, assignment = self.make_qc_job()
++        response = self.post_action(
++            user=self.manager,
++            role="partner",
++            job=job,
++            code="pass_qc",
++        )
++        self.assertEqual(response.status_code, 200, response.content)
++        self.assertTrue(response.json()["applied"])
++
++        approval = JobEvent.objects.filter(
++            managed_job=job,
++            event=JobEvent.STAGE_COMPLETED,
++            metadata__printer_stage="quality_check",
++        ).get()
++        self.assertEqual(approval.actor, self.manager)
++        self.assertEqual(approval.actor_role, "manager")
++        self.assertEqual(
++            build_printer_progress(assignment)["next_action"]["stage_key"],
++            "ready_for_dispatch",
++        )
++
++        self.api.force_authenticate(self.printer)
++        ready = self.api.post(
++            f"/api/job-assignments/{assignment.id}/advance/",
++            {"expected_stage": "ready_for_dispatch"},
++            format="json",
++        )
++        self.assertEqual(ready.status_code, 200, ready.content)
++        job.refresh_from_db()
++        assignment.refresh_from_db()
++        self.assertEqual(job.status, ManagedJobStatus.READY)
++        self.assertEqual(assignment.status, JobAssignmentStatus.READY)
++
++    def test_manager_can_send_finished_work_back_with_a_reason(self):
++        job, assignment = self.make_qc_job()
++        self.api.force_authenticate(self.manager)
++        response = self.api.post(
++            f"/api/managed-jobs/{job.id}/problem/",
++            {"action": "print_again", "note": "The blue is too dark"},
++            format="json",
++        )
++        self.assertEqual(response.status_code, 200, response.content)
++        job.refresh_from_db()
++        assignment.refresh_from_db()
++        self.assertEqual(job.status, ManagedJobStatus.ASSIGNED)
++        self.assertEqual(assignment.status, JobAssignmentStatus.ACCEPTED)
++        self.assertEqual(
++            build_printer_progress(assignment)["next_action"]["label"],
++            "Start printing",
++        )
++
++    def test_another_manager_cannot_approve_qc(self):
++        job, _assignment = self.make_qc_job()
++        other = self.manager.__class__.objects.create_user(
++            email="other-qc-manager@example.com",
++            password="pass",
++            role=self.manager.role,
++        )
++        UserProfile.objects.update_or_create(
++            user=other,
++            defaults={"manager_verified": True, "broker_profile_active": True},
++        )
++        response = self.post_action(
++            user=other,
++            role="partner",
++            job=job,
++            code="pass_qc",
++        )
++        self.assertIn(response.status_code, {403, 404, 409})
++        self.assertFalse(
++            JobEvent.objects.filter(
++                managed_job=job,
++                event=JobEvent.STAGE_COMPLETED,
++                metadata__printer_stage="quality_check",
++            ).exists()
++        )
+diff --git a/jobs/test_printer_stage_advance.py b/jobs/test_printer_stage_advance.py
+index 8be193e..ac1e925 100644
+--- a/jobs/test_printer_stage_advance.py
++++ b/jobs/test_printer_stage_advance.py
+@@ -97,6 +97,18 @@ class PrinterStageAdvanceTests(TestCase):
+         self.assertEqual(self._label(response), label)
+         return response
+ 
++    def _approve_qc(self, job):
++        self.api.force_authenticate(self.manager)
++        response = self.api.post(
++            f"/api/managed-jobs/{job.id}/actions/next/",
++            {"code": "pass_qc"},
++            format="json",
++            HTTP_X_PRINTY_ACTIVE_ROLE="partner",
++        )
++        self.assertEqual(response.status_code, 200, response.content)
++        self.assertTrue(response.json()["applied"])
++        return response
++
+     def _current_stage(self, assignment):
+         # Read the server's current action directly from the projection.
+         from jobs.printer_workflow import build_printer_progress
+@@ -126,16 +138,12 @@ class PrinterStageAdvanceTests(TestCase):
+         self._advance(assignment, "Printing done")
+         # The first finishing step is auto-started: the printer only taps "done".
+         self._advance(assignment, "Lamination done")
+-        self._advance(assignment, "QC passed")
+-        # The QC tap leaves the final dispatch action on the card; the card must
+-        # stay active and the assignment must not read ready yet.
+-        self._advance(assignment, "Ready for dispatch")
+-        assignment.refresh_from_db()
+-        self.assertEqual(assignment.status, JobAssignmentStatus.FINISHING)
+-        self.assertEqual(
+-            build_printer_progress(assignment)["next_action"]["label"],
+-            "Ready for dispatch",
+-        )
++        self._advance(assignment, "Waiting for manager quality approval")
++        blocked = self._post(assignment)
++        self.assertEqual(blocked.status_code, 403, blocked.content)
++        self.assertEqual(blocked.json()["code"], "manager_qc_approval_required")
++        self._approve_qc(job)
++        # The manager's approval releases the final printer dispatch step.
+         last = self._advance(assignment, "All steps complete")
+         assignment.refresh_from_db()
+         self.assertEqual(assignment.status, JobAssignmentStatus.READY)
+@@ -176,7 +184,11 @@ class PrinterStageAdvanceTests(TestCase):
+         self._post(assignment)
+         self._advance(assignment, "Start printing")
+         self._advance(assignment, "Printing done")
+-        response = self._advance(assignment, "QC passed")
++        self._advance(assignment, "Waiting for manager quality approval")
++        blocked = self._post(assignment)
++        self.assertEqual(blocked.status_code, 403, blocked.content)
++        self._approve_qc(job)
++        response = self._advance(assignment, "All steps complete")
+ 
+         keys = [stage["key"] for stage in response.json()["printer_workflow"]["stages"]]
+         self.assertFalse([key for key in keys if key.startswith("finishing:")])
+diff --git a/jobs/test_stage1a_card.py b/jobs/test_stage1a_card.py
+index 63ce1eb..6bcbf62 100644
+--- a/jobs/test_stage1a_card.py
++++ b/jobs/test_stage1a_card.py
+@@ -30,7 +30,7 @@ from jobs.stage_mapping import (
+     canonical_stage_for_job,
+     canonical_stage_for_status,
+ )
+-from jobs.timing_config import OWNER_PRINTER, STAGES_BY_KEY, stage_for_status
++from jobs.timing_config import OWNER_MANAGER, STAGES_BY_KEY, stage_for_status
+ from jobs.timing import stage_owner
+ from jobs.timing_services import record_job_event
+ from jobs.audit_services import record_job_status_event
+@@ -150,33 +150,33 @@ class StageMappingTests(Stage1ABase):
+                 self.assertIn(stage_for_status(value), CANONICAL_STAGE_KEYS)
+         self.assertEqual(set(STAGE_LABELS), set(CANONICAL_STAGE_KEYS))
+ 
+-    def test_qc_owner_is_the_printer(self):
+-        self.assertEqual(STAGES_BY_KEY["qc"].owner, OWNER_PRINTER)
+-        self.assertEqual(stage_owner("qc"), "printer")
++    def test_qc_owner_is_the_manager(self):
++        self.assertEqual(STAGES_BY_KEY["qc"].owner, OWNER_MANAGER)
++        self.assertEqual(stage_owner("qc"), "manager")
+ 
+ 
+ class QCOwnershipTests(Stage1ABase):
+-    def test_printer_gets_the_qc_action(self):
++    def test_printer_waits_for_the_manager_qc_decision(self):
+         job, _assignment = self.make_qc_job()
+         step = resolve_next_step(job, "printer")
+ 
+         self.assertEqual(step["canonical_stage"], "qc")
+-        self.assertEqual(step["owner_role"], "printer")
+-        self.assertTrue(step["is_mine"])
+-        self.assertEqual(step["next_action"]["key"], "pass_qc")
+-        self.assertEqual(step["next_action"]["label"], "QC passed")
+-        self.assertEqual(step["next_action"]["actor"], "printer")
+-        self.assertEqual(step["next_action"]["params"]["printer_stage"], "quality_check")
+-
+-    def test_manager_and_buyer_see_read_only_qc_waiting(self):
++        self.assertEqual(step["owner_role"], "manager")
++        self.assertFalse(step["is_mine"])
++        self.assertEqual(step["next_action"]["key"], "none")
++        self.assertEqual(step["next_action"]["actor"], "manager")
++
++    def test_manager_gets_the_qc_action_and_buyer_stays_read_only(self):
+         job, _assignment = self.make_qc_job()
+ 
+         manager_step = resolve_next_step(job, "manager")
+         self.assertEqual(manager_step["canonical_stage"], "qc")
+-        self.assertEqual(manager_step["owner_role"], "printer")
+-        self.assertFalse(manager_step["is_mine"])
+-        self.assertEqual(manager_step["next_action"]["key"], "none")
+-        self.assertEqual(manager_step["next_action"]["label"], "Waiting on the printer")
++        self.assertEqual(manager_step["owner_role"], "manager")
++        self.assertTrue(manager_step["is_mine"])
++        self.assertEqual(manager_step["next_action"]["key"], "pass_qc")
++        self.assertEqual(manager_step["next_action"]["actor"], "manager")
++        self.assertEqual(manager_step["next_action"]["params"]["printer_stage"], "quality_check")
++        self.assertEqual(manager_step["next_action"]["target"], f"/app/manager/jobs/{job.id}")
+ 
+         buyer_step = resolve_next_step(job, "buyer")
+         self.assertEqual(buyer_step["canonical_stage"], "qc")
+@@ -186,12 +186,6 @@ class QCOwnershipTests(Stage1ABase):
+         self.assertEqual(buyer_step["next_action"]["key"], "none")
+         self.assertNotIn("printer", buyer_step["next_action"]["label"].lower())
+ 
+-    def test_manager_never_gets_a_manager_confirm_qc_action(self):
+-        job, _assignment = self.make_qc_job()
+-        step = resolve_next_step(job, "manager")
+-        self.assertNotEqual(step["next_action"]["key"], "pass_qc")
+-
+-
+ class RoleStageMatrixTests(Stage1ABase):
+     def _case(self, stage_key, status, assignment_status=None, printing_started=False):
+         job = self.make_job(status=status)
+@@ -227,7 +221,7 @@ class RoleStageMatrixTests(Stage1ABase):
+                     self.assertEqual(step["next_action"]["key"], expected[role])
+ 
+         qc_job, _assignment = self.make_qc_job()
+-        qc_expected = {"buyer": "none", "manager": "none", "printer": "pass_qc"}
++        qc_expected = {"buyer": "none", "manager": "pass_qc", "printer": "none"}
+         self.assertEqual(canonical_stage_for_job(qc_job), "qc")
+         for role, code in qc_expected.items():
+             step = resolve_next_step(qc_job, role)
+diff --git a/jobs/test_stage1b_actions.py b/jobs/test_stage1b_actions.py
+index 5f41cc3..0200691 100644
+--- a/jobs/test_stage1b_actions.py
++++ b/jobs/test_stage1b_actions.py
+@@ -134,8 +134,8 @@ class NextActionOwnershipTests(Stage1BActionBase):
+             user=self.printer, role="production", job=job, code="pass_qc"
+         )
+ 
+-        self.assertEqual(response.status_code, 409)
+-        self.assertEqual(response.json()["code"], "wrong_action")
++        self.assertEqual(response.status_code, 403)
++        self.assertEqual(response.json()["code"], "manager_qc_approval_required")
+         self.assertEqual(
+             JobAssignment.objects.get(managed_job=job).status,
+             JobAssignmentStatus.PENDING,
+@@ -231,11 +231,15 @@ class NextActionExecutionTests(Stage1BActionBase):
+         ).count()
+         self.assertEqual(handoffs, 1)
+ 
+-    def test_printer_qc_action(self):
++    def test_manager_qc_action_releases_the_printer_to_dispatch(self):
+         job, assignment = self.make_qc_job()
+-        response = self.post_action(
++        refused = self.post_action(
+             user=self.printer, role="production", job=job, code="pass_qc"
+         )
++        self.assertEqual(refused.status_code, 403)
++        response = self.post_action(
++            user=self.manager, role="partner", job=job, code="pass_qc"
++        )
+         self.assertEqual(response.status_code, 200, response.content)
+         self.assertTrue(response.json()["applied"])
+         assignment.refresh_from_db()
+diff --git a/jobs/timing_config.py b/jobs/timing_config.py
+index 18bca85..137562f 100644
+--- a/jobs/timing_config.py
++++ b/jobs/timing_config.py
+@@ -112,9 +112,9 @@ STAGES: tuple[StageConfig, ...] = (
+     StageConfig(
+         "qc",
+         "Quality check",
+-        OWNER_PRINTER,
++        OWNER_MANAGER,
+         Decimal("8"),
+-        "Pass the quality check",
++        "Approve the quality check or send the work back to print again",
+     ),
+     StageConfig(
+         "delivery",
+diff --git a/jobs/views.py b/jobs/views.py
+index 4c16862..b2b3559 100644
+--- a/jobs/views.py
++++ b/jobs/views.py
+@@ -20,6 +20,7 @@ from accounts.services.client_visibility import (
+ )
+ from accounts.services.roles import has_role
+ from api.permissions import manager_verification_block
++from api.privacy import redact_for_actor
+ from api.visibility import CLIENT_ACTOR, OPS_ACTOR, PARTNER_ACTOR, SHOP_ACTOR, resolve_actor
+ from common.renderers import ForceJSONNegotiationMixin
+ from api.services.actor_serializer import select_actor_serializer
+@@ -1267,6 +1268,11 @@ class JobAssignmentActionView(APIView):
+                 assignment = mark_assignment_completed(assignment=assignment, actor=request.user, note=note)
+             else:
+                 assignment = report_assignment_issue(assignment=assignment, actor=request.user, note=note)
++        except PrinterWorkflowError as exc:
++            return Response(
++                {"detail": exc.detail, "code": exc.code},
++                status=exc.status_code,
++            )
+         except ValueError as exc:
+             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+         sync_managed_job_artwork_requirement(managed_job=assignment.managed_job)
+@@ -1390,8 +1396,14 @@ class JobFileDownloadView(ForceJSONNegotiationMixin, APIView):
+             return Response({"detail": _("Not authorized.")}, status=status.HTTP_403_FORBIDDEN)
+         if not job_file.file:
+             return Response({"detail": _("File is not available for download.")}, status=status.HTTP_404_NOT_FOUND)
++        filename = redact_for_actor(
++            job_file.original_filename or job_file.file.name.rsplit("/", 1)[-1],
++            actor=actor,
++            user=request.user,
++            job=managed_job,
++        )
+         return FileResponse(
+             job_file.file.open("rb"),
+             as_attachment=True,
+-            filename=job_file.original_filename or job_file.file.name.rsplit("/", 1)[-1],
++            filename=filename,
+         )
+diff --git a/mpesa_payments/services.py b/mpesa_payments/services.py
+index 875c522..350efaa 100644
+--- a/mpesa_payments/services.py
++++ b/mpesa_payments/services.py
+@@ -535,6 +535,24 @@ def _decimal(value) -> Decimal | None:
+         return None
+ 
+ 
++def _callback_signature(payload: dict) -> tuple[str, str, Decimal | str | None]:
++    """Identify the transaction, not irrelevant JSON wrapper differences."""
++    body = payload.get("Body") if isinstance(payload, dict) else {}
++    callback = body.get("stkCallback") if isinstance(body, dict) else {}
++    items = ((callback.get("CallbackMetadata") or {}).get("Item") or [])
++    values = {str(item.get("Name")): item.get("Value") for item in items if isinstance(item, dict)}
++    raw_amount = values.get("Amount")
++    try:
++        amount = _decimal(raw_amount) if raw_amount not in (None, "") else None
++        if amount is None and raw_amount not in (None, ""):
++            amount = str(raw_amount)
++    except (InvalidOperation, TypeError, ValueError):
++        amount = str(raw_amount)
++    receipt = str(values.get("MpesaReceiptNumber") or "").strip().upper()
++    raw_result_code = callback.get("ResultCode")
++    return str(raw_result_code) if raw_result_code is not None else "", receipt, amount
++
++
+ def process_callback(payload: dict) -> MpesaCallbackLog:
+     """Idempotently apply one Daraja STK callback.
+ 
+@@ -579,6 +597,47 @@ def process_callback(payload: dict) -> MpesaCallbackLog:
+             logger.warning("M-Pesa callback for unknown checkout_request_id=%s", checkout_request_id)
+             return entry
+ 
++        if result_code == RESULT_CODE_SUCCESS and payment.status in {
++            MpesaPaymentStatus.FAILED,
++            MpesaPaymentStatus.CANCELLED,
++            MpesaPaymentStatus.PAID,
++        }:
++            # The same transaction can be replayed after recovery or a lost
++            # response. A different receipt/amount on a terminal row is new
++            # evidence (often a second debit), not a duplicate to discard.
++            is_replay = (
++                payment.status == MpesaPaymentStatus.PAID
++                and _callback_signature(payment.raw_callback or {}) == _callback_signature(payload)
++                and bool(_callback_signature(payload)[1])
++                and _callback_signature(payload)[2] is not None
++            )
++            if is_replay:
++                entry.duplicate = True
++                entry.save(update_fields=["duplicate"])
++                return entry
++
++            metadata = stk.get("CallbackMetadata") or {}
++            items = {str(i.get("Name")): i.get("Value") for i in (metadata.get("Item") or []) if isinstance(i, dict)}
++            was_paid = payment.status == MpesaPaymentStatus.PAID
++            payment.raw_callback = payload
++            payment.result_code = result_code
++            payment.mpesa_receipt_number = str(items.get("MpesaReceiptNumber") or "")
++            payment.paid_amount = _decimal(items.get("Amount"))
++            if was_paid:
++                # mark_needs_review deliberately refuses paid rows. Persist the
++                # fail-closed status in the same save that stores the evidence.
++                payment.status = MpesaPaymentStatus.NEEDS_REVIEW
++            payment.save(update_fields=["raw_callback", "result_code", "mpesa_receipt_number", "paid_amount", "status", "updated_at"])
++            reason = (
++                "A different success callback arrived after this payment was already paid; possible second debit."
++                if was_paid
++                else "Late successful callback arrived after a failed or cancelled payment."
++            )
++            payment.mark_needs_review(reason)
++            entry.processed = True
++            entry.save(update_fields=["processed"])
++            return entry
++
+         if payment.is_terminal:
+             entry.duplicate = True
+             entry.save(update_fields=["duplicate"])
+diff --git a/mpesa_payments/tests.py b/mpesa_payments/tests.py
+index ae0246a..9fd08f4 100644
+--- a/mpesa_payments/tests.py
++++ b/mpesa_payments/tests.py
+@@ -215,6 +215,49 @@ class CallbackTests(APITestCase):
+         payment.refresh_from_db()
+         self.assertEqual(payment.status, MpesaPaymentStatus.FAILED)
+ 
++    def test_late_success_after_failure_goes_to_review(self):
++        payment = self.make_pending("2500.00")
++        process_callback(
++            {
++                "Body": {
++                    "stkCallback": {
++                        "CheckoutRequestID": payment.checkout_request_id,
++                        "ResultCode": 1,
++                        "ResultDesc": "The balance is insufficient for this transaction",
++                    }
++                }
++            }
++        )
++        callback = success_callback(payment.checkout_request_id, amount="2500.00")
++        callback["Body"]["stkCallback"]["CallbackMetadata"]["Item"][0]["Value"] = "2500.00"
++        entry = process_callback(callback)
++        payment.refresh_from_db()
++        self.assertTrue(entry.processed)
++        self.assertFalse(entry.duplicate)
++        self.assertEqual(payment.status, MpesaPaymentStatus.NEEDS_REVIEW)
++        self.assertEqual(payment.reconciliation_status, MpesaReconciliationStatus.MANUAL_REVIEW)
++        self.assertEqual(payment.paid_amount, Decimal("2500.00"))
++        self.assertEqual(payment.mpesa_receipt_number, "SJK4Q1X8YR")
++
++    def test_changed_success_after_paid_goes_to_review(self):
++        payment = self.make_pending("100.00")
++        first = success_callback(payment.checkout_request_id, receipt="FIRST")
++        first["Body"]["stkCallback"]["CallbackMetadata"]["Item"][0]["Value"] = "100.00"
++        process_callback(first)
++        payment.refresh_from_db()
++        self.assertEqual(payment.status, MpesaPaymentStatus.PAID)
++
++        second = success_callback(payment.checkout_request_id, receipt="SECOND")
++        second["Body"]["stkCallback"]["CallbackMetadata"]["Item"][0]["Value"] = "100.00"
++        entry = process_callback(second)
++        payment.refresh_from_db()
++        self.assertTrue(entry.processed)
++        self.assertFalse(entry.duplicate)
++        self.assertEqual(payment.status, MpesaPaymentStatus.NEEDS_REVIEW)
++        self.assertEqual(payment.reconciliation_status, MpesaReconciliationStatus.MANUAL_REVIEW)
++        self.assertEqual(payment.mpesa_receipt_number, "SECOND")
++        self.assertEqual(payment.paid_amount, Decimal("100.00"))
++
+     def test_unknown_checkout_id_is_logged_not_crashed(self):
+         entry = process_callback(success_callback("ws_CO_UNKNOWN"))
+         self.assertFalse(entry.processed)
+diff --git a/payments/payment_actor_serializers.py b/payments/payment_actor_serializers.py
+index 36f86dc..bb722e9 100644
+--- a/payments/payment_actor_serializers.py
++++ b/payments/payment_actor_serializers.py
+@@ -4,7 +4,7 @@ from accounts.services.client_visibility import (
+     first_name_from_text,
+     manager_can_see_client_identity,
+ )
+-from payments.states import payment_state_for_status, payment_state_label
++from payments.states import PaymentState, payment_has_review, payment_state_for, payment_state_label
+ 
+ 
+ def _money(value):
+@@ -13,18 +13,22 @@ def _money(value):
+ 
+ class PaymentClientSerializer(serializers.Serializer):
+     def to_representation(self, instance):
+-        state = payment_state_for_status(instance.status)
++        state = payment_state_for(instance)
++        review_required = payment_has_review(instance)
+         return {
+             "id": instance.id,
+             "status": instance.status,
+             "state": state,
+             "state_label": payment_state_label(state),
+-            "is_paid": instance.status == instance.STATUS_PAID,
++            "is_paid": state == PaymentState.PAID,
++            "review_required": review_required,
+             "amount": _money(instance.amount),
++            "expected_amount": _money(getattr(instance, "expected_amount", instance.amount)),
++            "received_amount": _money(getattr(instance, "received_amount", None)),
+             "currency": instance.currency,
+             "provider": instance.provider,
+             "account_reference": instance.account_reference,
+-            "mpesa_receipt_number": instance.mpesa_receipt_number if instance.status == instance.STATUS_PAID else None,
++            "mpesa_receipt_number": instance.mpesa_receipt_number if state == PaymentState.PAID else None,
+             "confirmed_at": instance.confirmed_at,
+         }
+ 
+@@ -78,7 +82,14 @@ class PaymentShopSerializer(serializers.Serializer):
+ 
+ class PaymentAdminSerializer(serializers.Serializer):
+     def to_representation(self, instance):
+-        return {field.name: getattr(instance, field.name) for field in instance._meta.fields}
++        # Foreign keys must be projected as their primary-key values. Reading
++        # ``field.name`` for a relation returns the related model instance,
++        # which DRF's JSON renderer cannot serialize (and which used to turn
++        # the admin payment polling endpoint into a 500).
++        return {
++            field.name: getattr(instance, getattr(field, "attname", field.name))
++            for field in instance._meta.fields
++        }
+ 
+ 
+ PaymentManagerSerializer = PaymentBrokerSerializer
+diff --git a/payments/review_resolution.py b/payments/review_resolution.py
+index 3169e76..e207aef 100644
+--- a/payments/review_resolution.py
++++ b/payments/review_resolution.py
+@@ -128,6 +128,10 @@ def resolve_canonical_payment(
+     payment = Payment.objects.select_for_update().get(pk=payment_id)
+     if payment.status != Payment.STATUS_NEEDS_REVIEW:
+         raise ValidationError({"status": f"Payment is {payment.status}, not needs_review."})
++    # A second debit can downgrade an already-confirmed payment. If the admin
++    # closes that review as failed, keep its existing job payouts held rather
++    # than treating the old confirmation as permission to release them.
++    had_confirmed_payment = bool(payment.confirmed_at or payment.managed_job_id)
+     review_requests = list(
+         MpesaSTKRequest.objects.select_for_update()
+         .filter(payment=payment, status=MpesaSTKRequest.STATUS_NEEDS_REVIEW)
+@@ -186,6 +190,12 @@ def resolve_canonical_payment(
+             stk.status = MpesaSTKRequest.STATUS_FAILED
+             stk.response_description = f"Resolved failed by admin {getattr(actor, 'id', None)}: {reason}"[:1000]
+             stk.save(update_fields=["status", "response_description", "updated_at"])
++        if had_confirmed_payment and payment.managed_job_id:
++            from jobs.models import ManagedJob
++
++            managed_job = ManagedJob.objects.select_for_update().get(pk=payment.managed_job_id)
++            managed_job.payout_hold = True
++            managed_job.save(update_fields=["payout_hold", "updated_at"])
+         payment.status = Payment.STATUS_FAILED
+         payment.save(update_fields=["status", "updated_at"])
+         _audit(actor=actor, obj=payment, kind=KIND_PAYMENT, resolution=resolution, reason=reason, metadata=previous)
+diff --git a/payments/services.py b/payments/services.py
+index 0345a55..8a7e956 100644
+--- a/payments/services.py
++++ b/payments/services.py
+@@ -784,6 +784,19 @@ def _callback_item(callback: dict[str, Any], name: str):
+     return None
+ 
+ 
++def _callback_signature(callback_payload: dict[str, Any]) -> tuple[str, str, Any]:
++    """Compare the transaction evidence, allowing query/callback wrappers."""
++    callback = _callback(callback_payload)
++    receipt = str(_callback_item(callback, "MpesaReceiptNumber") or "").strip().upper()
++    raw_amount = _callback_item(callback, "Amount")
++    try:
++        amount = _money(raw_amount) if raw_amount not in (None, "") else None
++    except (InvalidOperation, TypeError, ValueError):
++        amount = str(raw_amount or "")
++    raw_result_code = callback.get("ResultCode")
++    return str(raw_result_code) if raw_result_code is not None else "", receipt, amount
++
++
+ def _flag_stk_needs_review(
+     *,
+     stk_request: MpesaSTKRequest,
+@@ -813,22 +826,32 @@ def _flag_stk_needs_review(
+         ]
+     )
+     payment = stk_request.payment
+-    if payment.status != Payment.STATUS_PAID:
+-        payment.status = Payment.STATUS_NEEDS_REVIEW
+-        update_fields = ["status", "updated_at"]
+-        received = None
+-        if received_amount not in (None, ""):
+-            try:
+-                received = _money(received_amount)
+-            except (InvalidOperation, TypeError, ValueError):
+-                received = None
+-        if received is not None:
+-            payment.received_amount = received
+-            update_fields.append("received_amount")
+-        if receipt_number:
+-            payment.mpesa_receipt_number = str(receipt_number)
+-            update_fields.append("mpesa_receipt_number")
+-        payment.save(update_fields=update_fields)
++    previous_status = payment.status
++    # Never leave a previously paid row looking fully confirmed while another
++    # debit is unresolved. The original receipt/callback remains on its STK row.
++    payment.status = Payment.STATUS_NEEDS_REVIEW
++    update_fields = ["status", "updated_at"]
++    received = None
++    if received_amount not in (None, ""):
++        try:
++            received = _money(received_amount)
++        except (InvalidOperation, TypeError, ValueError):
++            received = None
++    if received is not None:
++        payment.received_amount = received
++        update_fields.append("received_amount")
++    elif previous_status == Payment.STATUS_PAID:
++        # Do not present the earlier receipt/amount as the result of this
++        # unresolved callback. The earlier STK row retains its own evidence.
++        payment.received_amount = None
++        update_fields.append("received_amount")
++    if receipt_number:
++        payment.mpesa_receipt_number = str(receipt_number)
++        update_fields.append("mpesa_receipt_number")
++    elif previous_status == Payment.STATUS_PAID:
++        payment.mpesa_receipt_number = None
++        update_fields.append("mpesa_receipt_number")
++    payment.save(update_fields=update_fields)
+     logger.error(
+         "M-Pesa STK success NOT applied, flagged needs_review payment_id=%s stk_request_id=%s reason=%s",
+         payment.id,
+@@ -886,7 +909,43 @@ def handle_stk_callback(*, callback_payload: dict[str, Any], source: str = STK_S
+     # callback for such a prompt is real: a success still has to be applied
+     # (or flagged), so it is not treated as a duplicate.
+     late_for_expired = stk_request.status == MpesaSTKRequest.STATUS_EXPIRED
++    late_success_after_failure = (
++        result_code == 0
++        and stk_request.status in {MpesaSTKRequest.STATUS_FAILED, MpesaSTKRequest.STATUS_CANCELLED}
++    )
+     if stk_request.status not in MpesaSTKRequest.IN_FLIGHT_STATUSES and not late_for_expired:
++        if late_success_after_failure:
++            # A failure is not proof that no debit happened later. Preserve the
++            # successful callback for reconciliation instead of silently
++            # discarding it as a duplicate and allowing a fresh charge.
++            return _flag_stk_needs_review(
++                stk_request=stk_request,
++                callback_payload=callback_payload,
++                result_desc=result_desc,
++                reason=f"Late successful callback arrived after the STK request was {stk_request.status}.",
++                receipt_number=_callback_item(callback, "MpesaReceiptNumber"),
++                received_amount=_callback_item(callback, "Amount"),
++            )
++        if (
++            result_code == 0
++            and stk_request.status == MpesaSTKRequest.STATUS_SUCCESS
++            and payment.status == Payment.STATUS_PAID
++            and _callback_signature(stk_request.raw_callback or {}) != _callback_signature(callback_payload)
++        ):
++            previous_callback = _callback(stk_request.raw_callback or {})
++            previous_receipt = _callback_item(previous_callback, "MpesaReceiptNumber") or "unknown"
++            previous_amount = _callback_item(previous_callback, "Amount") or "unknown"
++            return _flag_stk_needs_review(
++                stk_request=stk_request,
++                callback_payload=callback_payload,
++                result_desc=result_desc,
++                reason=(
++                    "Success callback differs from the recorded success; possible second debit. "
++                    f"Previous receipt {previous_receipt}, amount {previous_amount}."
++                ),
++                receipt_number=_callback_item(callback, "MpesaReceiptNumber"),
++                received_amount=_callback_item(callback, "Amount"),
++            )
+         logger.warning(
+             "Duplicate/late M-Pesa STK callback ignored payment_id=%s checkout_request_id=%s stk_status=%s result_code=%s",
+             stk_request.payment_id,
+diff --git a/payments/states.py b/payments/states.py
+index 8be1e4c..3a31471 100644
+--- a/payments/states.py
++++ b/payments/states.py
+@@ -127,8 +127,60 @@ def job_payment_state(payment_status) -> str:
+     return _JOB_STATUS_STATES.get(_norm(payment_status), PaymentState.NOT_STARTED)
+ 
+ 
++def payment_has_review(payment) -> bool:
++    """Whether any success for this payment still needs a human decision.
++
++    A second STK success can arrive after an earlier success has already marked
++    the payment paid. Looking only at ``Payment.status`` would hide that review
++    and could release payouts, so include the STK rows as well as the canonical
++    status. Prefetched rows are reused by the API serializers.
++    """
++    if getattr(payment, "status", "") == "needs_review":
++        return True
++    if not getattr(payment, "pk", None):
++        return False
++    related = getattr(payment, "mpesa_stk_requests", None)
++    if related is None:
++        return False
++    cached = getattr(payment, "_prefetched_objects_cache", {}).get("mpesa_stk_requests")
++    if cached is not None:
++        return any(getattr(row, "status", "") == "needs_review" for row in cached)
++    return related.filter(status="needs_review").exists()
++
++
++def job_payment_rows(job):
++    """Return the canonical payment rows that belong to a managed job."""
++    from django.db.models import Q
++    from payments.models import Payment
++
++    source_quote_id = getattr(job, "source_quote_id", None)
++    if source_quote_id:
++        return Payment.objects.filter(Q(managed_job=job) | Q(quote_id=source_quote_id))
++    return Payment.objects.filter(managed_job=job)
++
++
++def job_has_payment_review(job) -> bool:
++    """Whether a job has any canonical or STK payment awaiting review."""
++    from payments.models import MpesaSTKRequest
++
++    if not getattr(job, "pk", None):
++        return False
++    rows = job_payment_rows(job)
++    if rows.filter(status="needs_review").exists():
++        return True
++    return MpesaSTKRequest.objects.filter(
++        payment__in=rows, status="needs_review"
++    ).exists()
++
++
+ def payment_state_for(payment) -> str:
+-    """Canonical state of a ``payments.Payment`` instance."""
++    """Canonical state of a ``payments.Payment`` instance.
++
++    An unresolved STK review takes precedence over an earlier paid status. This
++    is deliberately fail-closed for both the UI and payout authorization.
++    """
++    if payment_has_review(payment) and getattr(payment, "status", "") != "needs_review":
++        return PaymentState.AWAITING_CONFIRMATION
+     return payment_state_for_status(getattr(payment, "status", ""))
+ 
+ 
+@@ -165,4 +217,7 @@ __all__ = [
+     "payment_state_label",
+     "is_verified_paid_state",
+     "is_paid",
++    "payment_has_review",
++    "job_payment_rows",
++    "job_has_payment_review",
+ ]
+diff --git a/payments/tests/test_needs_review_resolution.py b/payments/tests/test_needs_review_resolution.py
+index d0bb190..5ae4e2d 100644
+--- a/payments/tests/test_needs_review_resolution.py
++++ b/payments/tests/test_needs_review_resolution.py
+@@ -156,6 +156,55 @@ class NeedsReviewResolutionTests(_Fixtures, TestCase):
+         self.assertEqual(fresh.amount, Decimal("5000.00"))
+         self.assertEqual(fresh.mpesa_stk_requests.filter(status=MpesaSTKRequest.STATUS_SENT).count(), 1)
+ 
++    def test_mark_failed_after_a_confirmed_second_debit_keeps_job_unpaid_and_held(self):
++        expected = self.payment.expected_amount
++        confirmed = self._resolve(
++            self.admin,
++            resolution="confirm_paid",
++            reason="Isolated statement confirms the first debit",
++            receipt_number="QREVIEW1",
++            amount=str(expected),
++        )
++        self.assertEqual(confirmed.status_code, 200, confirmed.data)
++        second = MpesaSTKRequest.objects.create(
++            payment=self.payment,
++            phone_number="254700000000",
++            amount=expected,
++            checkout_request_id="ws_CO_SECOND_REVIEW_RESOLUTION",
++            status=MpesaSTKRequest.STATUS_SENT,
++        )
++        handle_stk_callback(
++            callback_payload=stk_body(second.checkout_request_id, amount=str(expected), receipt="QSECOND2")
++        )
++        self.payment.refresh_from_db()
++        self.assertEqual(self.payment.status, Payment.STATUS_NEEDS_REVIEW)
++        review_job = self.payment.managed_job
++        buyer_api = APIClient()
++        buyer_api.force_authenticate(self.buyer)
++        job_response = buyer_api.get(f"/api/dashboard/client/jobs/{review_job.id}/")
++        self.assertEqual(job_response.status_code, 200, job_response.content)
++        job_payload = job_response.json()["job"]
++        self.assertTrue(job_payload["payment_review_required"])
++        self.assertFalse(job_payload["payment_confirmed"])
++        self.assertEqual(job_payload["payment_state"], "awaiting_confirmation")
++
++        resolved = self._resolve(
++            self.admin, resolution="mark_failed", reason="Isolated probe: second debit was not verified"
++        )
++        self.assertEqual(resolved.status_code, 200, resolved.data)
++        self.payment.refresh_from_db()
++        job = self.payment.managed_job
++        job.refresh_from_db()
++        from accounts.services.client_visibility import is_paid_job
++        from jobs.auto_payouts import payment_verified
++        from payments.states import canonical_job_payment_state
++
++        self.assertEqual(self.payment.status, Payment.STATUS_FAILED)
++        self.assertTrue(job.payout_hold)
++        self.assertFalse(is_paid_job(job))
++        self.assertEqual(canonical_job_payment_state(job), "failed")
++        self.assertFalse(payment_verified(job))
++
+     def test_resolving_a_non_review_payment_is_refused(self):
+         self._resolve(self.admin, resolution="mark_failed", reason="r")
+         again = self._resolve(self.admin, resolution="mark_failed", reason="r")
+diff --git a/payments/tests/test_payment_flow.py b/payments/tests/test_payment_flow.py
+index dec759b..48b2212 100644
+--- a/payments/tests/test_payment_flow.py
++++ b/payments/tests/test_payment_flow.py
+@@ -360,6 +360,85 @@ class CanonicalPaymentFlowTestCase(TestCase):
+         self.assertEqual(first.assigned_shop_id, self.shop.id)
+         self.assertEqual(JobAssignment.objects.filter(managed_job=managed_job, reassigned_from__isnull=True).count(), 1)
+ 
++    def test_late_success_after_cancelled_prompt_goes_to_review(self):
++        _quote, payment = accept_quote_for_payment(quote=self.quote, accepted_by=self.client_user)
++        stk = MpesaSTKRequest.objects.create(
++            payment=payment,
++            phone_number="+254700000000",
++            amount=payment.amount,
++            checkout_request_id="ws_CO_LATE_CANCELLED",
++            status=MpesaSTKRequest.STATUS_SENT,
++        )
++        payment.status = Payment.STATUS_PROCESSING
++        payment.save(update_fields=["status", "updated_at"])
++        failure = self._success_callback(stk)
++        failure["Body"]["stkCallback"]["ResultCode"] = 1032
++        failure["Body"]["stkCallback"]["ResultDesc"] = "Request cancelled by user"
++        handle_stk_callback(callback_payload=failure)
++        payment.refresh_from_db()
++        self.assertEqual(payment.status, Payment.STATUS_CANCELLED)
++
++        handle_stk_callback(callback_payload=self._success_callback(stk, receipt="QLATE001"))
++        payment.refresh_from_db()
++        stk.refresh_from_db()
++        self.assertEqual(payment.status, Payment.STATUS_NEEDS_REVIEW)
++        self.assertEqual(stk.status, MpesaSTKRequest.STATUS_NEEDS_REVIEW)
++        self.assertFalse(ManagedJob.objects.filter(source_quote=self.quote).exists())
++
++    def test_second_success_after_paid_payment_goes_to_review(self):
++        _quote, payment = accept_quote_for_payment(quote=self.quote, accepted_by=self.client_user)
++        first = MpesaSTKRequest.objects.create(
++            payment=payment,
++            phone_number="+254700000000",
++            amount=payment.amount,
++            checkout_request_id="ws_CO_FIRST_SUCCESS",
++            status=MpesaSTKRequest.STATUS_SENT,
++        )
++        handle_stk_callback(callback_payload=self._success_callback(first, receipt="QFIRST01"))
++        payment.refresh_from_db()
++        self.assertEqual(payment.status, Payment.STATUS_PAID)
++        self.assertIsNotNone(payment.managed_job_id)
++
++        second = MpesaSTKRequest.objects.create(
++            payment=payment,
++            phone_number="+254700000000",
++            amount=payment.amount,
++            checkout_request_id="ws_CO_SECOND_DEBIT",
++            status=MpesaSTKRequest.STATUS_SENT,
++        )
++        handle_stk_callback(callback_payload=self._success_callback(second, receipt="QSECOND1"))
++        payment.refresh_from_db()
++        second.refresh_from_db()
++        self.assertEqual(payment.status, Payment.STATUS_NEEDS_REVIEW)
++        self.assertEqual(payment.mpesa_receipt_number, "QSECOND1")
++        self.assertEqual(second.status, MpesaSTKRequest.STATUS_NEEDS_REVIEW)
++        self.assertTrue(payment.state == "awaiting_confirmation")
++        self.assertFalse(payment.state == "paid")
++
++    def test_changed_success_replay_on_paid_stk_goes_to_review(self):
++        _quote, payment = accept_quote_for_payment(quote=self.quote, accepted_by=self.client_user)
++        stk = MpesaSTKRequest.objects.create(
++            payment=payment,
++            phone_number="+254700000000",
++            amount=payment.amount,
++            checkout_request_id="ws_CO_CHANGED_REPLAY",
++            status=MpesaSTKRequest.STATUS_SENT,
++        )
++        payment.status = Payment.STATUS_PROCESSING
++        payment.save(update_fields=["status", "updated_at"])
++        handle_stk_callback(callback_payload=self._success_callback(stk, receipt="QORIGINAL1"))
++        payment.refresh_from_db()
++        self.assertEqual(payment.status, Payment.STATUS_PAID)
++
++        changed = self._success_callback(stk, receipt="QCHANGED1")
++        result = handle_stk_callback(callback_payload=changed)
++        payment.refresh_from_db()
++        stk.refresh_from_db()
++        self.assertEqual(result["status"], "needs_review")
++        self.assertEqual(payment.status, Payment.STATUS_NEEDS_REVIEW)
++        self.assertEqual(stk.status, MpesaSTKRequest.STATUS_NEEDS_REVIEW)
++        self.assertIn("QORIGINAL1", stk.response_description)
++
+     @override_settings(MPESA_ENVIRONMENT="test")
+     def test_failed_callback_does_not_create_managed_job(self):
+         _quote, payment = accept_quote_for_payment(quote=self.quote, accepted_by=self.client_user)
+@@ -464,12 +543,40 @@ class CanonicalPaymentFlowTestCase(TestCase):
+         self.assertTrue(payload["is_paid"])
+         self.assertTrue(payload["is_terminal"])
+         self.assertEqual(payload["mpesa_receipt_number"], "QGH7XXX")
++        self.assertEqual(payload["received_amount"], "1750.00")
++        self.assertFalse(payload["review_required"])
++        self.assertEqual(payload["latest_stk"]["status"], MpesaSTKRequest.STATUS_SUCCESS)
+ 
+         stranger = User.objects.create_user(email="stranger@example.com", password="pass", role=User.Role.CLIENT)
+         api_client.force_authenticate(user=stranger)
+         response = api_client.get(reverse("payment-detail", kwargs={"pk": payment.id}))
+         self.assertEqual(response.status_code, 403)
+ 
++    def test_payment_detail_exposes_review_amount_and_latest_stk(self):
++        _quote, payment = accept_quote_for_payment(quote=self.quote, accepted_by=self.client_user)
++        stk = MpesaSTKRequest.objects.create(
++            payment=payment,
++            phone_number="+254700000000",
++            amount=payment.amount,
++            checkout_request_id="ws_CO_WRONG_AMOUNT_DETAIL",
++            status=MpesaSTKRequest.STATUS_SENT,
++        )
++        payment.status = Payment.STATUS_PROCESSING
++        payment.save(update_fields=["status", "updated_at"])
++        handle_stk_callback(callback_payload=self._success_callback(stk, amount="1", receipt="QWRONG1"))
++        api_client = APIClient()
++        api_client.force_authenticate(user=self.client_user)
++        response = api_client.get(reverse("payment-detail", kwargs={"pk": payment.id}))
++        self.assertEqual(response.status_code, 200)
++        payload = response.json()
++        self.assertEqual(payload["status"], Payment.STATUS_NEEDS_REVIEW)
++        self.assertEqual(payload["received_amount"], "1.00")
++        self.assertEqual(payload["expected_amount"], "1750.00")
++        self.assertTrue(payload["review_required"])
++        self.assertFalse(payload["is_paid"])
++        self.assertEqual(payload["latest_stk"]["status"], MpesaSTKRequest.STATUS_NEEDS_REVIEW)
++        self.assertIn("does not match", payload["latest_stk"]["message"])
++
+     @override_settings(MPESA_ENVIRONMENT="test")
+     def test_configured_card_callback_url_confirms_canonical_payment(self):
+         """Regression for the callback-collision blocker.
+diff --git a/quotes/quote_actor_serializers.py b/quotes/quote_actor_serializers.py
+index 8d1d8fc..4ea244b 100644
+--- a/quotes/quote_actor_serializers.py
++++ b/quotes/quote_actor_serializers.py
+@@ -1,6 +1,7 @@
+ from rest_framework import serializers
+ 
+-from api.visibility import SHOP_ACTOR, strip_forbidden_keys
++from api.privacy import redact_client_identity, redact_for_actor, redact_shop_identity
++from api.visibility import CLIENT_ACTOR, PARTNER_ACTOR, PUBLIC_ACTOR, SHOP_ACTOR, resolve_actor, strip_forbidden_keys
+ 
+ 
+ def _money(value):
+@@ -25,7 +26,7 @@ def _client_total(quote):
+ 
+ class QuoteClientSerializer(serializers.Serializer):
+     def to_representation(self, instance):
+-        return {
++        data = {
+             "id": instance.id,
+             "reference": getattr(instance, "quote_reference", "") or instance.id,
+             "status": instance.status,
+@@ -36,6 +37,20 @@ class QuoteClientSerializer(serializers.Serializer):
+             "quote_request": instance.quote_request_id,
+             "summary_lines": _summary_lines(instance),
+         }
++        request = self.context.get("request")
++        actor = resolve_actor(getattr(request, "user", None))
++        if actor in {CLIENT_ACTOR, PUBLIC_ACTOR}:
++            data = redact_shop_identity(data, quote=instance)
++        elif actor == SHOP_ACTOR:
++            data = redact_client_identity(data, quote=instance)
++        elif actor == PARTNER_ACTOR:
++            data = redact_for_actor(
++                data,
++                actor=actor,
++                user=getattr(request, "user", None),
++                quote=instance,
++            )
++        return data
+ 
+ 
+ class QuoteBrokerSerializer(serializers.Serializer):
+@@ -44,8 +59,8 @@ class QuoteBrokerSerializer(serializers.Serializer):
+ 
+         split = getattr(instance, "financial_split", None)
+         shop = getattr(instance, "shop", None)
+-        return {
+-            **QuoteClientSerializer(instance).data,
++        data = {
++            **QuoteClientSerializer(instance, context=self.context).data,
+             "production_option": instance.production_option_id,
+             "financial_split": QuoteFinancialSplitBrokerSerializer(split).data if split else None,
+             "shop_identity": {
+@@ -55,6 +70,13 @@ class QuoteBrokerSerializer(serializers.Serializer):
+             "updated_at": instance.updated_at,
+             "sent_at": instance.sent_at,
+         }
++        request = self.context.get("request")
++        return redact_for_actor(
++            data,
++            actor=PARTNER_ACTOR,
++            user=getattr(request, "user", None),
++            quote=instance,
++        )
+ 
+ 
+ class QuoteShopSerializer(serializers.Serializer):
+@@ -63,7 +85,7 @@ class QuoteShopSerializer(serializers.Serializer):
+ 
+         split = getattr(instance, "financial_split", None)
+         snapshot = instance.response_snapshot if isinstance(instance.response_snapshot, dict) else {}
+-        return {
++        data = {
+             "id": instance.id,
+             "status": instance.status,
+             "accepted_at": instance.accepted_at,
+@@ -74,6 +96,7 @@ class QuoteShopSerializer(serializers.Serializer):
+             "production_notes": instance.note,
+             "financial_split": QuoteFinancialSplitShopSerializer(split).data if split else None,
+         }
++        return redact_client_identity(data, quote=instance)
+ 
+ 
+ class QuoteAdminSerializer(serializers.Serializer):
+diff --git a/quotes/quote_request_actor_serializers.py b/quotes/quote_request_actor_serializers.py
+index b48fef5..5e8f567 100644
+--- a/quotes/quote_request_actor_serializers.py
++++ b/quotes/quote_request_actor_serializers.py
+@@ -6,7 +6,8 @@ from accounts.services.client_visibility import (
+     manager_can_see_client_identity,
+     scrub_client_pii,
+ )
+-from api.visibility import project_request_snapshot_for_client
++from api.privacy import redact_client_identity, redact_for_actor, redact_shop_identity
++from api.visibility import CLIENT_ACTOR, PARTNER_ACTOR, PUBLIC_ACTOR, project_request_snapshot_for_client, resolve_actor
+ 
+ 
+ def _first_item(instance):
+@@ -31,10 +32,10 @@ def _item_specs(item):
+ 
+ 
+ class QuoteRequestClientSerializer(serializers.Serializer):
+-    def to_representation(self, instance):
++    def _representation(self, instance, *, redact_shop: bool = True):
+         item = _first_item(instance)
+         public_snapshot = project_request_snapshot_for_client(instance.request_snapshot)
+-        return {
++        data = {
+             "id": instance.id,
+             "status": instance.status,
+             "product": getattr(item, "product_id", None),
+@@ -53,6 +54,14 @@ class QuoteRequestClientSerializer(serializers.Serializer):
+                 str(new_total) if (new_total := getattr(instance, "price_updated_new_total", None)) is not None else None
+             ),
+         }
++        if redact_shop:
++            data = redact_shop_identity(data, quote_request=instance)
++        return data
++
++    def to_representation(self, instance):
++        request = self.context.get("request")
++        actor = resolve_actor(getattr(request, "user", None))
++        return self._representation(instance, redact_shop=actor in {CLIENT_ACTOR, PUBLIC_ACTOR})
+ 
+ 
+ class QuoteRequestBrokerSerializer(serializers.Serializer):
+@@ -69,7 +78,9 @@ class QuoteRequestBrokerSerializer(serializers.Serializer):
+         )
+ 
+     def to_representation(self, instance):
+-        data = QuoteRequestClientSerializer(instance).data
++        data = QuoteRequestClientSerializer(instance, context=self.context)._representation(
++            instance, redact_shop=False
++        )
+         # LAW 37-41: first name only until escrow (law 38) or this manager is
+         # the client's origin (law 39).
+         visible = manager_can_see_client_identity(
+@@ -94,13 +105,18 @@ class QuoteRequestBrokerSerializer(serializers.Serializer):
+                 "internal_notes": instance.notes,
+             }
+         )
+-        return data
++        return redact_for_actor(
++            data,
++            actor=PARTNER_ACTOR,
++            user=self._viewer_manager(instance),
++            quote_request=instance,
++        )
+ 
+ 
+ class QuoteRequestShopSerializer(serializers.Serializer):
+     def to_representation(self, instance):
+         item = _first_item(instance)
+-        return {
++        data = {
+             "id": instance.id,
+             "product": getattr(item, "product_id", None),
+             "quantity": getattr(item, "quantity", None),
+@@ -108,6 +124,7 @@ class QuoteRequestShopSerializer(serializers.Serializer):
+             "uploaded_file": None,
+             "deadline": None,
+         }
++        return redact_client_identity(data, quote_request=instance)
+ 
+ 
+ class QuoteRequestAdminSerializer(serializers.Serializer):
+diff --git a/tests/test_audit_admin_payment_detail.py b/tests/test_audit_admin_payment_detail.py
+new file mode 100644
+index 0000000..44d169d
+--- /dev/null
++++ b/tests/test_audit_admin_payment_detail.py
+@@ -0,0 +1,50 @@
++"""Regression: admin payment detail must serialize foreign keys as IDs."""
++
++from decimal import Decimal
++
++from django.test import TestCase
++from rest_framework.test import APIClient
++
++from accounts.models import User
++from payments.models import Payment
++from quotes.models import Quote, QuoteRequest
++from shops.models import Shop
++
++
++class AdminPaymentDetailRegressionTests(TestCase):
++    def setUp(self):
++        self.admin = User.objects.create_superuser(email="audit-admin@example.test", password="pass")
++        self.buyer = User.objects.create_user(
++            email="audit-buyer@example.test", password="pass", role=User.Role.CLIENT
++        )
++        self.shop_owner = User.objects.create_user(
++            email="audit-shop@example.test", password="pass", role=User.Role.PRODUCTION
++        )
++        self.shop = Shop.objects.create(name="Audit Shop", owner=self.shop_owner)
++        self.request = QuoteRequest.objects.create(
++            shop=self.shop,
++            created_by=self.buyer,
++            customer_name="Audit Buyer",
++        )
++        self.quote = Quote.objects.create(
++            quote_request=self.request,
++            shop=self.shop,
++            created_by=self.shop_owner,
++            total=Decimal("1200.00"),
++        )
++        self.payment = Payment.objects.create(
++            quote=self.quote,
++            payer=self.buyer,
++            amount=Decimal("1200.00"),
++            status=Payment.STATUS_PAID,
++        )
++        self.api = APIClient()
++        self.api.force_authenticate(self.admin)
++        self.api.raise_request_exception = False
++
++    def test_admin_payment_detail_returns_json_not_a_500(self):
++        response = self.api.get(f"/api/payments/{self.payment.id}/")
++        self.assertEqual(response.status_code, 200, response.content[:1000])
++        payload = response.json()
++        self.assertEqual(payload["id"], self.payment.id)
++        self.assertEqual(payload["quote"], self.quote.id)
+diff --git a/tests/test_audit_role_visibility_matrix.py b/tests/test_audit_role_visibility_matrix.py
+index 4724603..edd476e 100644
+--- a/tests/test_audit_role_visibility_matrix.py
++++ b/tests/test_audit_role_visibility_matrix.py
+@@ -741,3 +741,285 @@ class RoleVisibilityMatrixTests(TestCase):
+         status_code, body = self._call(self.manager, "GET", "/api/dashboard/partner/production-shops/")
+         self.assertIn(SHOP_NAME, json.dumps(body, default=str), "verified managers still see the roster")
+         self.assertEqual(problems, [], "\n".join(problems))
++
++    # -- sentinel probes for values hidden below otherwise safe top-level keys --
++    def _seed_sentinel_values(self):
++        from quotes.models import QuoteRequestMessage
++
++        self.quote_request.request_snapshot = {
++            "selected_shop": {"id": self.shop.id, "name": SHOP_NAME, "slug": SHOP_SLUG},
++            "deep": {
++                "customer_name": CLIENT_NAME,
++                "customer_email": CLIENT_EMAIL,
++                "customer_phone": CLIENT_PHONE,
++                "production_cost": str(PRODUCTION_COST),
++                "notes": f"Nested client note: {CLIENT_NAME}",
++            },
++        }
++        self.quote_request.notes = f"Request notes for {CLIENT_NAME} ({CLIENT_EMAIL})"
++        self.quote_request.save(update_fields=["request_snapshot", "notes", "updated_at"])
++        self.quote.response_snapshot = {
++            "internal_pricing_snapshot": {
++                "production_cost": str(PRODUCTION_COST),
++                "shop_payout": str(SHOP_PAYOUT),
++                "shop_name": SHOP_NAME,
++            },
++            "deep": {"customer_name": CLIENT_NAME, "shop": {"name": SHOP_NAME}},
++        }
++        self.quote.note = f"Quote note for {CLIENT_NAME} at {SHOP_NAME}"
++        self.quote.save(update_fields=["response_snapshot", "note", "updated_at"])
++        self.job.operational_snapshot = {
++            "deep": {
++                "customer_name": CLIENT_NAME,
++                "customer_email": CLIENT_EMAIL,
++                "shop_name": SHOP_NAME,
++                "production_cost": str(PRODUCTION_COST),
++            }
++        }
++        self.job.save(update_fields=["operational_snapshot", "updated_at"])
++        self.assignment.assignment_notes = f"Assignment note for {CLIENT_NAME} ({CLIENT_EMAIL})"
++        self.assignment.save(update_fields=["assignment_notes", "updated_at"])
++        return QuoteRequestMessage.objects.create(
++            quote_request=self.quote_request,
++            quote=self.quote,
++            shop=self.shop,
++            sender=self.client_user,
++            recipient=self.printer,
++            sender_role=QuoteRequestMessage.SenderRole.CLIENT,
++            recipient_role=QuoteRequestMessage.RecipientRole.SHOP_OWNER,
++            message_kind=QuoteRequestMessage.MessageKind.REPLY,
++            message_type=QuoteRequestMessage.MessageType.QUOTE_CONVERSATION,
++            direction=QuoteRequestMessage.Direction.INBOUND,
++            subject=f"Message for {CLIENT_NAME}",
++            body=f"Client {CLIENT_NAME}, {CLIENT_EMAIL}, {CLIENT_PHONE}; total {CLIENT_TOTAL}; shop {SHOP_NAME}",
++            metadata={
++                "nested": {
++                    "customer_email": CLIENT_EMAIL,
++                    "original_filename": f"{CLIENT_NAME}.pdf",
++                    "production_cost": str(PRODUCTION_COST),
++                }
++            },
++        )
++
++    def test_sentinel_values_in_client_surfaces_are_not_exposed(self):
++        self._seed_sentinel_values()
++        problems = []
++        for method, url, payload in self._client_surfaces():
++            status_code, body = self._call(self.client_user, method, url, payload)
++            if body is None:
++                continue
++            shop_hits = self._shop_identity_hits(body)
++            cost_hits = self._client_cost_hits(body)
++            if shop_hits or cost_hits:
++                problems.append(f"{method} {url} [{status_code}]: shop={shop_hits}, costs={cost_hits}")
++        self.assertEqual(problems, [], "\n".join(problems))
++
++    def test_expired_share_tokens_do_not_expose_sentinel_values(self):
++        self._seed_sentinel_values()
++        from datetime import timedelta
++        from django.utils import timezone
++
++        self.share.expires_at = timezone.now() - timedelta(minutes=1)
++        self.share.save(update_fields=["expires_at", "updated_at"])
++        forbidden = [
++            SHOP_NAME,
++            SHOP_SLUG,
++            SHOP_BIZ_EMAIL,
++            SHOP_PUBLIC_EMAIL,
++            SHOP_ADDRESS,
++            CLIENT_NAME,
++            CLIENT_EMAIL,
++            CLIENT_PHONE,
++            "5261",
++            "5011",
++        ]
++        for url in (f"/api/share/{self.share.token}/", f"/api/q/{self.share.token}/"):
++            status_code, body = self._call(None, "GET", url)
++            self.assertIn(status_code, {200, 404, 410}, (url, status_code, body))
++            text = json.dumps(body, default=str)
++            self.assertEqual([value for value in forbidden if value in text], [], url)
++
++    def test_expired_pending_artwork_token_returns_no_metadata_or_bytes(self):
++        from datetime import timedelta
++        from django.core.files.uploadedfile import SimpleUploadedFile
++        from django.utils import timezone
++        from quotes.pending_artwork import create_pending_artwork_upload
++
++        for index, suffix in enumerate(("", "preview/")):
++            upload = create_pending_artwork_upload(
++                uploaded_file=SimpleUploadedFile(
++                    f"{CLIENT_NAME}.pdf", b"%PDF-1.4 sentinel-artwork-bytes", content_type="application/pdf"
++                ),
++                session_key=f"expired-sentinel-session-{index}",
++            )
++            upload.expires_at = timezone.now() - timedelta(minutes=1)
++            upload.save(update_fields=["expires_at", "updated_at"])
++            status_code, body = self._call(
++                None, "GET", f"/api/calculator/artwork-upload/{upload.token}/{suffix}"
++            )
++            self.assertEqual(status_code, 410, (suffix, status_code, body))
++            text = json.dumps(body, default=str)
++            self.assertNotIn(CLIENT_NAME, text)
++            self.assertNotIn(CLIENT_EMAIL, text)
++            self.assertNotIn(upload.token, text)
++
++    def test_artwork_metadata_and_download_access(self):
++        from django.core.files.uploadedfile import SimpleUploadedFile
++        from jobs.models import JobFile
++        from quotes.models import QuoteRequestAttachment
++
++        self._seed_sentinel_values()
++        # The manager must not inherit identity entitlement from another paid
++        # job or from the fixture's original paid state.
++        self.job.payment_status = "pending"
++        self.job.save(update_fields=["payment_status", "updated_at"])
++        self.quote_request.status = "submitted"
++        self.quote_request.save(update_fields=["status", "updated_at"])
++        attachment_bytes = b"%PDF-1.4 attachment-sentinel-bytes"
++        job_file_bytes = b"%PDF-1.4 job-file-sentinel-bytes"
++        filename = f"{CLIENT_NAME} {CLIENT_EMAIL} {SHOP_NAME}.pdf"
++        attachment = QuoteRequestAttachment.objects.create(
++            quote_request=self.quote_request,
++            file=SimpleUploadedFile("attachment.pdf", attachment_bytes, content_type="application/pdf"),
++            name=filename,
++        )
++        job_file = JobFile.objects.create(
++            managed_job=self.job,
++            assignment=self.assignment,
++            file=SimpleUploadedFile("job-file.pdf", job_file_bytes, content_type="application/pdf"),
++            original_filename=filename,
++            notes=f"Artwork for {CLIENT_NAME} ({CLIENT_EMAIL}) at {SHOP_NAME}",
++        )
++
++        client_forbidden = [SHOP_NAME, SHOP_SLUG, SHOP_BIZ_EMAIL, SHOP_PUBLIC_EMAIL, SHOP_ADDRESS]
++        manager_forbidden = [CLIENT_NAME, CLIENT_EMAIL, CLIENT_PHONE]
++        shop_forbidden = [CLIENT_NAME, "Quillon", CLIENT_EMAIL, CLIENT_PHONE, str(CLIENT_TOTAL)]
++        metadata_cases = [
++            ("client", self.client_user, f"/api/client/requests/{self.quote_request.id}/", client_forbidden),
++            ("manager", self.manager, f"/api/dashboard/partner/quotes/{self.quote_request.id}/", manager_forbidden),
++            ("shop", self.printer, f"/api/shops/{SHOP_SLUG}/incoming-requests/{self.quote_request.id}/", shop_forbidden),
++        ]
++        problems = []
++        for role, user, url, forbidden in metadata_cases:
++            status_code, body = self._call(user, "GET", url)
++            if status_code != 200:
++                problems.append(f"{role} metadata {url}: status {status_code}")
++                continue
++            text = json.dumps(body, default=str)
++            hits = [value for value in forbidden if value in text]
++            if hits:
++                problems.append(f"{role} metadata {url}: {hits}")
++
++        for role, user, forbidden in (
++            ("client", self.client_user, client_forbidden),
++            ("manager", self.manager, manager_forbidden),
++            ("shop", self.printer, shop_forbidden),
++        ):
++            status_code, body = self._call(user, "GET", f"/api/managed-jobs/{self.job.id}/files/")
++            if status_code != 200:
++                problems.append(f"{role} job files: status {status_code}")
++                continue
++            text = json.dumps(body, default=str)
++            hits = [value for value in forbidden if value in text]
++            if hits:
++                problems.append(f"{role} job files: {hits}")
++
++        # Bytes are checked separately from metadata: authorized downloads must
++        # return the exact uploaded content, while headers must be projected.
++        for role, user, url, expected, forbidden in (
++            ("client attachment", self.client_user, f"/api/quote-request-attachments/{attachment.id}/download/", attachment_bytes, client_forbidden),
++            ("manager attachment", self.manager, f"/api/quote-request-attachments/{attachment.id}/download/", attachment_bytes, manager_forbidden),
++            ("shop attachment", self.printer, f"/api/quote-request-attachments/{attachment.id}/download/", attachment_bytes, shop_forbidden),
++            ("client job file", self.client_user, f"/api/job-files/{job_file.id}/download/", job_file_bytes, client_forbidden),
++            ("manager job file", self.manager, f"/api/job-files/{job_file.id}/download/", job_file_bytes, manager_forbidden),
++            ("shop job file", self.printer, f"/api/job-files/{job_file.id}/download/", job_file_bytes, shop_forbidden),
++        ):
++            api = APIClient()
++            api.force_authenticate(user=user)
++            response = api.get(url)
++            if response.status_code != 200:
++                problems.append(f"{role} download: status {response.status_code}")
++                continue
++            content = b"".join(response.streaming_content) if response.streaming else response.content
++            if content != expected:
++                problems.append(f"{role} download: artwork bytes changed")
++            header = response.get("Content-Disposition", "")
++            hits = [value for value in forbidden if value in header]
++            if hits:
++                problems.append(f"{role} download header: {hits}")
++
++        other_client = User.objects.create_user(
++            email="matrix-other-client@example.com", password="x", role=User.Role.CLIENT
++        )
++        other_manager = self._manager("matrix-other-manager@example.com", verified=True)
++        for role, user in (("other client", other_client), ("other manager", other_manager), ("other printer", self.other_printer), ("anonymous", None)):
++            for url in (
++                f"/api/quote-request-attachments/{attachment.id}/download/",
++                f"/api/job-files/{job_file.id}/download/",
++            ):
++                api = APIClient()
++                api.force_authenticate(user=user)
++                response = api.get(url)
++                if response.status_code not in DENIED:
++                    problems.append(f"{role} {url}: expected denial, got {response.status_code}")
++                content = b"".join(response.streaming_content) if response.streaming else response.content
++                if attachment_bytes in content or job_file_bytes in content:
++                    problems.append(f"{role} {url}: denied response exposed artwork bytes")
++        self.assertEqual(problems, [], "\n".join(problems))
++
++    def test_unpaid_manager_surfaces_do_not_expose_nested_client_identity(self):
++        self._seed_sentinel_values()
++        self.job.payment_status = "pending"
++        self.job.save(update_fields=["payment_status", "updated_at"])
++        self.quote_request.status = "submitted"
++        self.quote_request.save(update_fields=["status", "updated_at"])
++        surfaces = [
++            "/api/dashboard/partner-home/",
++            "/api/dashboard/partner/quotes/",
++            f"/api/dashboard/partner/quotes/{self.quote_request.id}/",
++            "/api/partner/quotes/",
++            "/api/workflow/quote-requests/",
++            f"/api/workflow/quote-requests/{self.quote_request.id}/",
++            "/api/dashboard/partner/jobs/",
++            f"/api/dashboard/partner/jobs/{self.job.id}/",
++            "/api/managed-jobs/",
++            f"/api/managed-jobs/{self.job.id}/",
++            f"/api/managed-jobs/{self.job.id}/card/",
++            f"/api/managed-jobs/{self.job.id}/events/",
++            f"/api/managed-jobs/{self.job.id}/messages/",
++            "/api/me/notifications/",
++            "/api/dashboard/counts/",
++            "/api/dashboard/needs-my-action/",
++            "/api/payouts/mine/",
++        ]
++        problems = []
++        for url in surfaces:
++            status_code, body = self._call(self.manager, "GET", url)
++            if status_code >= 500:
++                problems.append(f"{url}: status {status_code}")
++                continue
++            text = json.dumps(body, default=str)
++            hits = [
++                value
++                for value in (CLIENT_NAME, CLIENT_EMAIL, CLIENT_PHONE)
++                if value in text
++            ]
++            if hits:
++                problems.append(f"{url} [{status_code}]: {hits}")
++        self.assertEqual(problems, [], "\n".join(problems))
++
++    def test_sentinel_values_in_printer_and_shop_surfaces_are_not_exposed(self):
++        self._seed_sentinel_values()
++        problems = []
++        surfaces = self._printer_surfaces() + [
++            ("GET", "/api/shop/messages/", None),
++            ("GET", f"/api/shops/{SHOP_SLUG}/incoming-requests/{self.quote_request.id}/", None),
++        ]
++        for method, url, payload in surfaces:
++            status_code, body = self._call(self.printer, method, url, payload)
++            if body is None:
++                continue
++            hits = self._printer_hits(body)
++            if hits:
++                problems.append(f"{method} {url} [{status_code}]: {hits}")
++        self.assertEqual(problems, [], "\n".join(problems))

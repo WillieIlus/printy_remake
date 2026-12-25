@@ -1,34 +1,51 @@
 # Remaining work
 
-Status on 23 December 2026, after testing against a local `printy_api` (commit `13a629a`).
-M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was printed to the console.
+Status on 24 December 2026, after testing against a local `printy_api` on Redis and PostgreSQL.
+M-Pesa ran through the backend's sandbox stub. SMS was stubbed and email was written to files.
 
-## Backend (`printy_api`): patch applied
+## Backend (`printy_api`): patch waiting to be applied
 
-`backend-patches/printy_api-gaps.patch` has been applied to `printy_api` (`main` now includes the
-gap closures, plus a Postgres row-lock fix). The manager reply, share link and dispute controls
-now work against the backend.
+The server still runs `58ae88d`, so none of this is live. A deploy that says "No pending migrations" ran
+without the patch.
 
-It covers walk-in job specs, manager replies, share links, opening a dispute, artwork after
-acceptance, declined request status, job titles and duplicate failure messages. There are no model
-changes or migrations.
+`backend-patches/printy_api-chat-delivery-and-open-points.patch` holds four commits on top of `printy_api`
+`main` (`58ae88d`). In a clone of `printy_api`, with the path to this file:
 
-Decision made in the patch: a buyer can upload artwork after accepting a quote while payment is
-waiting on artwork. Uploading closes once the file is approved.
+```sh
+git checkout main && git pull
+git am /path/to/printy_api-chat-delivery-and-open-points.patch
+git push origin main
+```
 
-The `printy_api` CI PostgreSQL job was failing before and after these changes.
+Then on the server, in the `printy_api` folder: `git pull --ff-only && scripts/deploy.sh`. It
 
-## Backend: still open
+- runs one small migration (`clients/0002`),
+- needs `REDIS_URL`, installs a local Redis when it is missing, and stops before the restart when Redis
+  does not answer,
+- installs `printy-reminders.timer` with `sudo`. If that fails it prints a warning and goes on. The
+  commands to do it by hand are in `docs/DEPLOY_NOTES.md`, section 6. Check with
+  `systemctl list-timers printy-reminders.timer`.
 
-1. **The chosen speed is not acted on.** The calculator sends it as
-   `request_details_snapshot.speed`; the backend stores it there, but `speed_snapshot` stays empty.
-2. **Recommended managers all show the same price per speed,** and `on_time_pct` is empty until a
-   manager has 10 completed jobs.
+This app also works without the patch. Until it is deployed there are no photos, online dots, speed choice,
+problem actions, phone confirmation, decline reason, payout figures, event emails or reminders, and the
+printer still passes the quality check.
 
-3. **Manager job page: the badge can say "Artwork approval" while the progress bar says
-   "Production".** The two come from different backend projections.
-4. **No endpoint lets a signed-in user verify their phone number.** Numbers are only verified when a
-   client accepts an invite. Unverified numbers block M-Pesa payouts, so no screen was built.
+How it works with the patch:
+
+- **Quality check.** When the printer has finished, the manager approves the work or sends it back with a
+  note. Nothing can be dispatched before the approval. A job without a manager keeps the old rule. Orders
+  that already passed the old check go on as they are.
+- **Reminders.** After 12 hours whoever has to act gets one email, after 24 hours the manager too. Only in
+  working hours, and a printer only once the planned production time is over. `docs/EMAIL_DELIVERY.md` in
+  `printy_api` has the rules.
+
+By design, not a fault: every recommended manager shows the same price for the same job, and
+`on_time_pct` stays empty until a manager has 10 completed jobs.
+
+Still open:
+
+1. **The manager cannot see the finished work on the page.** The check assumes that they look at it in the
+   shop. The backend can store proof files, but this app has no place where a printer adds a photo.
 
 ## Calculator design (`/quote`)
 
@@ -37,12 +54,11 @@ The `printy_api` CI PostgreSQL job was failing before and after these changes.
 - [ ] Add the images the design files reference under `export/`; they were never supplied.
 - [ ] Compare side by side with `printy-calculator.html` and `recommended-manager-card.html`.
       Option chips come from the backend's configuration, so they differ from the mockup's.
-- [ ] Show the chosen speed to the manager on their quote page.
 
 ## Frontend
 
-- [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright smoke suite in
-      `tests/e2e/`, which CI does not run. The four-role journey spec is skipped.
+- [ ] Automated tests cover `app/utils/format.ts` (`yarn test`) and a small Playwright suite in
+      `tests/e2e/` (page loads, list rows opening their record, chat, handover code, problem actions, quality check, phone number and money), which CI does not run. The four-role journey spec is skipped.
 - [ ] Have someone who owns the legal text check `/terms`, `/privacy` and `/help`. They were copied
       unchanged from `printy_ui` (version 2.0) and may describe it rather than this app.
 - [ ] Drafts: the backend can persist calculator drafts (`/api/calculator/drafts/`), so browser-tab
@@ -52,9 +68,10 @@ The `printy_api` CI PostgreSQL job was failing before and after these changes.
 
 ## Not yet tested
 
-- [ ] Sending a payout through M-Pesa B2C (blocked locally: no verified phone numbers).
+- [ ] Sending a payout through M-Pesa B2C (`AUTO_PAYOUTS_ENABLED` is off).
 - [ ] Refund and release outcomes of a dispute (only "Dismiss" was exercised).
 - [ ] Real M-Pesa, SMS and email delivery.
+- [ ] The reminder timer on a real server. The commands and the install step were tested on their own.
 - [ ] A production deployment (HTTPS, real domain, cookie and CSRF settings).
 
 ## Before deploying

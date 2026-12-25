@@ -69,8 +69,9 @@ const pick = (id: string) => { managerId.value = managerId.value === id ? null :
 
 watch(products, (list) => {
   if (!list.length || productKey.value) return
-  const wanted = restored?.productKey || route.query.product
-  productKey.value = list.find(p => p.key === wanted && p.available !== false)?.key || list.find(p => p.available !== false)?.key || list[0].key
+  // A product picked on /products wins over an unsent draft.
+  const wanted = matchProduct(list, route.query.product) || matchProduct(list, restored?.productKey)
+  productKey.value = wanted?.key || list.find(p => p.available !== false)?.key || list[0].key
 })
 watch(productKey, () => {
   for (const key of Object.keys(inputs)) delete inputs[key]

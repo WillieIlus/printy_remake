@@ -1,29 +1,26 @@
 <script setup lang="ts">
-import { Bell, BriefcaseBusiness, CircleDollarSign, ClipboardList, FileText, Home, Menu, MessageCircle, PackageCheck, Printer, Settings2, ShieldCheck, Store, UserRound, X } from 'lucide-vue-next'
+import { Bell, BriefcaseBusiness, CircleDollarSign, ClipboardList, FileText, Home, Menu, MessageCircle, PackageCheck, Printer, Scale, Settings2, ShieldCheck, Store, UserRound, X } from 'lucide-vue-next'
 import type { UiRole } from '~/composables/useAuth'
 
 const route = useRoute()
 const auth = useAuth()
 const open = ref(false)
-const unread = useState('unread', () => 0)
+const { unread } = useLive()
+const { poll } = startLive()
 const section = computed(() => (route.path.split('/')[1] || 'buyer') as UiRole)
 const TITLES: Record<UiRole, string> = { buyer: 'Your Printy workspace', manager: 'Manager workspace', printer: 'Production desk', admin: 'Operations overview' }
 const ROLE_LABEL: Record<UiRole, string> = { buyer: 'Buyer view', manager: 'Manager view', printer: 'Printer view', admin: 'Admin view' }
 const MENUS = {
   buyer: [['Overview', '', Home], ['My quotes', '/quotes', FileText], ['My jobs', '/jobs', BriefcaseBusiness], ['Messages', '/messages', MessageCircle], ['Notifications', '/notifications', Bell]],
   manager: [['Work queue', '', Home], ['Quote requests', '/quotes', FileText], ['Managed jobs', '/jobs', BriefcaseBusiness], ['Clients', '/clients', ClipboardList], ['Earnings', '/earnings', CircleDollarSign], ['Messages', '/messages', MessageCircle], ['Notifications', '/notifications', Bell]],
-  printer: [['Production queue', '', Home], ['Assigned jobs', '/jobs', PackageCheck], ['My shop', '/shop', Store], ['Earnings', '/earnings', CircleDollarSign], ['Notifications', '/notifications', Bell]],
-  admin: [['Operations desk', '', Home], ['Users', '/users', ClipboardList], ['Managers', '/managers', UserRound], ['Printers', '/printers', Printer], ['Quotes', '/quotes', FileText], ['Jobs', '/jobs', BriefcaseBusiness], ['Payments', '/payments', ShieldCheck], ['Disputes', '/exceptions', Bell]],
+  printer: [['Production queue', '', Home], ['Assigned jobs', '/jobs', PackageCheck], ['My shop', '/shop', Store], ['Earnings', '/earnings', CircleDollarSign], ['Messages', '/messages', MessageCircle], ['Notifications', '/notifications', Bell]],
+  admin: [['Operations desk', '', Home], ['Users', '/users', ClipboardList], ['Managers', '/managers', UserRound], ['Printers', '/printers', Printer], ['Quotes', '/quotes', FileText], ['Jobs', '/jobs', BriefcaseBusiness], ['Payments', '/payments', ShieldCheck], ['Disputes', '/exceptions', Scale], ['Messages', '/messages', MessageCircle], ['Notifications', '/notifications', Bell]],
 } as const
 const items = computed(() => MENUS[section.value].map(([label, path, icon]) => ({ label, to: `/${section.value}${path}`, icon })))
 const isActive = (to: string) => route.path === to || (to !== `/${section.value}` && route.path.startsWith(`${to}/`))
-const initials = computed(() => String(auth.user.value?.name || auth.user.value?.email || '?').split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase())
+const me = computed(() => auth.user.value?.name || auth.user.value?.email)
 
-async function loadUnread() {
-  try { unread.value = (await api('me/notifications/unread-count/')).count ?? 0 } catch { /* badge only */ }
-}
-onMounted(loadUnread)
-watch(() => route.path, () => { open.value = false; loadUnread() })
+watch(() => route.path, () => { open.value = false; poll() })
 
 function change(event: Event) {
   const next = (event.target as HTMLSelectElement).value as UiRole
@@ -66,8 +63,8 @@ function change(event: Event) {
           <select v-if="auth.roles.value.length > 1" class="field h-9 min-h-9 w-[145px] py-1 text-xs" aria-label="Switch workspace" :value="section" @change="change">
             <option v-for="r in auth.roles.value" :key="r" :value="r">{{ ROLE_LABEL[r] }}</option>
           </select>
-          <NuxtLink :to="section === 'admin' ? '/admin' : `/${section}/notifications`" class="relative rounded-lg p-2 text-muted" :aria-label="`Notifications, ${unread} unread`"><Bell :size="18" /><span v-if="unread" class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-action" /></NuxtLink>
-          <div class="flex h-8 w-8 items-center justify-center rounded-full bg-[#e6e0d7] text-[11px] font-bold text-ink">{{ initials }}</div>
+          <NuxtLink :to="`/${section}/notifications`" class="relative rounded-lg p-2 text-muted" :aria-label="`Notifications, ${unread} unread`"><Bell :size="18" /><span v-if="unread" class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-action" /></NuxtLink>
+          <NuxtLink :to="`/${section}/settings`" aria-label="Your account settings"><ChatAvatar :name="me" :src="auth.user.value?.avatar" :size="34" /></NuxtLink>
         </div>
       </header>
       <main class="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-7 sm:py-8">
