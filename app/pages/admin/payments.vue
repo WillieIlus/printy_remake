@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const row = (p: any) => ({ id: p.id, to: p.managed_job_id ? `/admin/jobs/${p.managed_job_id}` : undefined, title: `${p.reference} · ${p.payer_name || ''}`, meta: [p.method_label, p.mpesa_receipt_number, dateTime(p.created_at)].filter(Boolean).join(' · '), amount: money(p.amount, p.currency), status: p.status, label: p.status_label })
 const run = useResource<any>(() => api('admin/payout-run/'))
+const paymentsList = ref<any>(null)
 const groups = computed<any[]>(() => run.data.value?.groups || [])
 const unprepared = computed<any[]>(() => run.data.value?.unprepared_jobs || [])
 const references = reactive<Record<string, string>>({})
@@ -25,7 +26,8 @@ async function markPaid(g: any) {
 </script>
 <template>
   <AppShell>
-    <AdminList title="Payments" path="admin/payments/" :row="row" />
+    <AdminList ref="paymentsList" title="Payments" path="admin/payments/" :row="row" />
+    <PaymentReviewList @resolved="paymentsList?.reload()" />
     <PayoutReview />
     <section class="mt-5">
       <h2 class="font-bold text-ink">Payouts due</h2>

@@ -147,13 +147,13 @@ async function withManager() {
                 <p class="text-xs text-muted">{{ [q.assigned_manager.verification_detail, q.assigned_manager.trust_signal?.text].filter(Boolean).join(' · ') }}</p>
               </div>
             </section>
-            <section v-if="extra?.payment && extra.payment.status !== 'paid' && !q.managed_job" class="app-surface p-5">
+            <section v-if="extra?.payment" class="app-surface p-5">
               <h2 class="mb-3 font-bold text-ink">Payment</h2>
               <p v-if="q.artwork?.payment_block_reason" class="mb-3 text-sm text-danger">{{ q.artwork.payment_block_reason }}</p>
               <MpesaPayment :payment-id="extra.payment.id" :amount="response.total" @paid="reload" />
             </section>
             <section v-if="q.managed_job" class="app-surface p-5">
-              <p class="text-sm text-ink">Paid. Job {{ q.managed_job.managed_reference }} is in progress.</p>
+              <p class="text-sm text-ink">Job {{ q.managed_job.managed_reference }} is in progress.</p>
               <NuxtLink :to="`/buyer/jobs/${q.managed_job.id}`" class="btn btn-primary mt-3 w-full">Track this job</NuxtLink>
             </section>
           </aside>

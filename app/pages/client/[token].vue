@@ -43,6 +43,7 @@ async function pay() {
         <section v-if="data" class="app-surface space-y-4 p-6">
           <div class="flex items-center justify-between gap-3"><b class="text-ink">{{ data.code }}</b><StatusBadge :status="data.is_job ? 'accepted' : data.status" :label="data.is_job ? 'Order confirmed' : data.status_label" /></div>
           <p v-if="data.payment_state_label" class="text-sm text-ink">Payment: {{ data.payment_state_label }}</p>
+          <p v-if="data.payment_state === 'awaiting_confirmation'" class="rounded-lg bg-canvas p-3 text-sm text-ink" role="status">Printy has not confirmed this payment. Check your M-Pesa messages and refresh; do not start another payment while it is pending or under review.</p>
           <p v-if="data.due_date" class="text-sm text-muted">Due {{ dateTime(data.due_date) }}</p>
           <template v-if="!otp">
             <button type="button" class="btn btn-secondary" :disabled="busy" @click="sendCode">{{ codeSent ? 'Send a new code' : 'Send me a verification code' }}</button>
@@ -55,7 +56,7 @@ async function pay() {
           </div>
           <div v-if="otp" class="flex flex-wrap gap-3">
             <FileInput v-if="!data.is_job" :busy="busy" @file="upload" />
-            <button v-if="data.payment_state !== 'paid'" type="button" class="btn btn-primary" :disabled="busy" @click="pay">Pay with M-Pesa</button>
+            <button v-if="data.payment_state !== 'paid' && data.payment_state !== 'awaiting_confirmation'" type="button" class="btn btn-primary" :disabled="busy" @click="pay">Pay with M-Pesa</button>
           </div>
         </section>
       </DataState>

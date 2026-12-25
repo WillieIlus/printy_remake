@@ -66,10 +66,9 @@ test('the manager solves an issue before approving', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Approve the quality check' })).toHaveCount(0)
 })
 
-test('with an older API the printer still passes the check', async ({ page }) => {
-  const posted = await signIn(page, 'printer', { 'shop/assignments/': assignment('completed', 'QC passed') })
+test('an older API cannot make the printer pass the check', async ({ page }) => {
+  await signIn(page, 'printer', { 'shop/assignments/': assignment('none', 'Waiting for the quality check') })
   await page.goto('/printer/jobs/5')
-  await expect(page.getByText('Your print manager checks the work now')).toHaveCount(0)
-  await page.getByRole('button', { name: 'QC passed' }).click()
-  await expect.poll(() => posted['job-assignments/9/advance/']).toEqual({ expected_stage: '' })
+  await expect(page.getByText('Your print manager checks the work now')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'QC passed' })).toHaveCount(0)
 })

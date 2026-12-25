@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { paymentStateLabel } from '../../../utils/payment'
+
 const id = Number(useRoute().params.id)
 const tracked = useResource(async () => (await api(`dashboard/client/tracked-jobs/${id}/`)).job)
 const files = useResource(() => api(`managed-jobs/${id}/files/`))
@@ -72,9 +74,10 @@ async function upload(file: File) {
             <section v-if="row.data.value" class="app-surface p-5">
               <h2 class="font-bold text-ink">Your order</h2>
               <dl class="mt-3 space-y-2 text-sm">
-                <div class="flex justify-between gap-3"><dt class="text-muted">Total paid</dt><dd class="font-bold tabular-nums text-ink">{{ money(row.data.value.pricing?.client_total) }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-muted">{{ row.data.value.payment_confirmed ? 'Total paid' : 'Order total' }}</dt><dd class="font-bold tabular-nums text-ink">{{ money(row.data.value.pricing?.client_total) }}</dd></div>
                 <div class="flex justify-between gap-3"><dt class="text-muted">Print manager</dt><dd class="text-right text-ink">{{ contacts[`job:${id}:client`]?.name || row.data.value.manager_name }}<span v-if="row.data.value.manager_verification_detail" class="block text-xs text-muted">{{ row.data.value.manager_verification_detail }}</span></dd></div>
               </dl>
+              <p v-if="row.data.value.payment_state" class="mt-2 text-xs text-muted">Payment: {{ paymentStateLabel(row.data.value) }}</p>
               <NuxtLink v-if="row.data.value.quote_request_id" :to="`/buyer/quotes/${row.data.value.quote_request_id}`" class="btn btn-secondary mt-4 w-full">See the quote</NuxtLink>
             </section>
             <section class="app-surface p-5">
