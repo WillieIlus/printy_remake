@@ -22,7 +22,8 @@ async function accept() {
           <p v-if="data.artwork_block_reason && data.state === 'accepted'" class="rounded-lg bg-canvas p-3 text-sm text-ink">Send your artwork file to {{ data.manager_name }}. Payment opens here once they confirm it.</p>
           <button v-if="data.state === 'ok'" type="button" class="btn btn-primary w-full" :disabled="busy" @click="accept">{{ auth.user.value ? 'Accept quote' : 'Sign in to accept' }}</button>
           <p v-else class="rounded-lg bg-canvas p-3 text-sm text-ink">{{ data.detail || `This quote is ${data.state}.` }}</p>
-          <MpesaPayment v-if="data.payment_id && data.payment_status !== 'paid' && !data.artwork_block_reason" :payment-id="data.payment_id" :amount="data.price?.amount" @paid="reload" />
+          <p v-if="data.state === 'accepted' && !auth.user.value" class="rounded-lg bg-canvas p-3 text-sm text-ink">Sign in with the buyer account to view or pay for this quote.</p>
+          <MpesaPayment v-if="data.payment_id && !data.artwork_block_reason" :payment-id="data.payment_id" :amount="data.price?.amount" @paid="reload" />
           <NuxtLink v-if="data.new_token" :to="`/q/${data.new_token}`" class="btn btn-primary w-full">See the new quote</NuxtLink>
           <NuxtLink v-if="data.job_code" :to="`/track/${data.job_code}`" class="btn btn-secondary">Track this order</NuxtLink>
         </section>
