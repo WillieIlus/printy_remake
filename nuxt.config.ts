@@ -34,7 +34,7 @@ export default defineNuxtConfig({
     '/admin/**': { ssr: false },
   },
   components: [{ path: '~/components', pathPrefix: false }],
-  css: ['~/assets/css/main.css'],
+  css: ['~/assets/css/aglet.css', '~/assets/css/main.css'],
   vite: { server: { allowedHosts: true }, plugins: [tailwindcss()] },
   app: {
     head: {

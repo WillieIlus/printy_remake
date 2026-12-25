@@ -18,8 +18,15 @@ const points = [
   <PublicShell>
     <section class="py-10 sm:py-20">
       <p class="kicker">Managed printing in Kenya</p>
+      <h1 class="mt-5 text-[clamp(3rem,7.5vw,6rem)] font-semibold leading-[.98] tracking-[-.03em] text-ink">Where's my job?<br>
+        <span class="relative inline-block whitespace-nowrap text-logo">
+          Never call.
+          <svg class="absolute -bottom-3 left-0 h-3 w-full text-logo sm:-bottom-4 sm:h-4" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 8 C 60 3, 140 10, 198 5" stroke="currentColor" stroke-width="4" fill="none" stroke-linecap="round" /></svg>
+        </span>
+      </h1>
+      <p class="mt-8 max-w-[560px] text-base leading-7 text-muted sm:text-lg">Get a clear quotation, work with a dedicated print manager and follow your order from requirements to handover.</p>
       <h1 class="mt-5 text-[clamp(3rem,7.5vw,6rem)] font-bold leading-[.97] tracking-[-.03em] text-ink">Where's my job?
-  <span class="relative inline-block">Never call
+  <span class="relative inline-block">Never call again
     <svg class="absolute -bottom-2 left-0 w-full" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 8 C 60 3, 140 10, 198 5" stroke="var(--color-action)" stroke-width="4" fill="none" stroke-linecap="round" /></svg>
   </span>.
 </h1>

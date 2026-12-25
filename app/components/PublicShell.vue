@@ -6,12 +6,9 @@ const auth = useAuth()
   <div class="min-h-screen bg-canvas">
     <header class="mx-auto flex max-w-[1240px] items-center justify-between gap-3 px-5 py-5 sm:px-8">
       <NuxtLink to="/" class="flex items-center gap-2.5"><img src="/brand/printy-logo.svg" alt="Printy" class="h-8 w-auto"></NuxtLink>
-      <nav class="hidden items-center gap-6 text-xs font-semibold text-muted md:flex">
-        <NuxtLink to="/products" class="hover:text-ink">Printing services</NuxtLink>
-        <NuxtLink to="/quote" class="hover:text-ink">Calculator</NuxtLink>
-        <NuxtLink to="/track" class="hover:text-ink">Track an order</NuxtLink>
-        <NuxtLink to="/about" class="hover:text-ink">About</NuxtLink>
-        <NuxtLink to="/contact" class="hover:text-ink">Contact</NuxtLink>
+      <nav class="ml-auto flex items-center text-xs font-semibold text-ink sm:text-sm" aria-label="Public">
+        <NuxtLink to="/track" class="px-2 py-3 hover:text-action sm:px-3">Track</NuxtLink>
+        <NuxtLink to="/quote" class="px-2 py-3 hover:text-action sm:px-3">Order</NuxtLink>
       </nav>
       <ClientOnly>
         <NuxtLink v-if="auth.user.value" :to="auth.home.value" class="btn btn-primary">My workspace <ArrowRight :size="14" /></NuxtLink>
@@ -22,7 +19,7 @@ const auth = useAuth()
     <footer class="border-t border-line bg-[#fffdfa]">
       <div class="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-5 py-6 text-xs text-muted sm:px-8">
         <p><NuxtLink to="/" class="font-extrabold tracking-[.1em] text-ink">PRINTY</NuxtLink> · Your printing, managed.</p>
-        <nav class="flex flex-wrap gap-4" aria-label="Legal and help"><NuxtLink to="/terms">Terms</NuxtLink><NuxtLink to="/privacy">Privacy</NuxtLink><NuxtLink to="/help">Help</NuxtLink><NuxtLink to="/join/manager">Become a print manager</NuxtLink></nav>
+        <nav class="flex flex-wrap gap-4" aria-label="Footer"><NuxtLink to="/products">Printing services</NuxtLink><NuxtLink to="/quote">Calculator</NuxtLink><NuxtLink to="/about">About</NuxtLink><NuxtLink to="/contact">Contact</NuxtLink><NuxtLink to="/terms">Terms</NuxtLink><NuxtLink to="/privacy">Privacy</NuxtLink><NuxtLink to="/help">Help</NuxtLink><NuxtLink to="/join/manager">Become a print manager</NuxtLink></nav>
       </div>
     </footer>
   </div>
