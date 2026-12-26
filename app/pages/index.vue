@@ -25,12 +25,6 @@ const points = [
         </span>
       </h1>
       <p class="mt-8 max-w-[560px] text-base leading-7 text-muted sm:text-lg">Get a clear quotation, work with a dedicated print manager and follow your order from requirements to handover.</p>
-      <h1 class="mt-5 text-[clamp(3rem,7.5vw,6rem)] font-bold leading-[.97] tracking-[-.03em] text-ink">Where's my job?
-  <span class="relative inline-block">Never call again
-    <svg class="absolute -bottom-2 left-0 w-full" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 8 C 60 3, 140 10, 198 5" stroke="var(--color-action)" stroke-width="4" fill="none" stroke-linecap="round" /></svg>
-  </span>.
-</h1>
-      <p class="mt-6 max-w-[560px] text-base leading-7 text-muted sm:text-lg">Get a clear quotation, work with a dedicated print manager and follow your order from requirements to handover.</p>
       <div class="mt-8 flex flex-wrap gap-3">
         <NuxtLink to="/quote" class="btn btn-primary btn-cta">Get an instant price <ArrowRight :size="16" /></NuxtLink>
         <NuxtLink to="/track" class="btn btn-secondary btn-cta">Track an order</NuxtLink>
