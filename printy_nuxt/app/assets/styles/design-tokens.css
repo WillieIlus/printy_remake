@@ -1,0 +1,88 @@
+/*
+  Printy design tokens — measured from the supplied design source
+  `printy-neumorphic.svg` (Google Drive source 1).
+
+  Every value below is taken from the SVG rather than invented:
+    page background rect ............ fill="#ECE9E0"
+    raised surface .................. fill="#F0EEE8" (stroke #D6D0BF, 1.2)
+    secondary surface ............... fill="#EAE8E1" / "#E7E3D6"
+    inset surface ................... fill="#E7E3D6" (filter neuI)
+    ink text ........................ fill="#292D35"
+    secondary ink ................... fill="#4B4E57"
+    muted text ...................... fill="#7E7D76"
+    hairline ........................ #DDD8C9 / #D6D0BF / #D6D0BF
+    brand gradient .................. gradOr #DE7A4E -> #C25A36
+    brand solid ..................... #D66A42 / #BD5735 / #e54725
+    success ......................... #43866B on #E2EFE6
+    danger .......................... #BC5550 on #F9E8E4
+    radii ........................... rx 14 (card), 12 (panel), 10 (control),
+                                      8 (chip), 3 (hairline rule)
+    type scale ...................... 10.5 / 12 / 13 / 14.5 / 16 / 18 / 27
+    weights ......................... 400 / 600 / 700 / 800
+*/
+
+:root {
+  /* Colour */
+  --printy-cream: #ece9e0;
+  --printy-surface: #f0eee8;
+  --printy-surface-2: #eae8e1;
+  --printy-surface-3: #e7e3d6;
+  --printy-ink: #292d35;
+  --printy-ink-2: #4b4e57;
+  --printy-muted: #7e7d76;
+  --printy-muted-2: #9a9587;
+  --printy-line: #ddd8c9;
+  --printy-line-2: #d6d0bf;
+  --printy-brand: #d66a42;
+  --printy-brand-2: #c25a36;
+  --printy-brand-3: #bd5735;
+  --printy-brand-deep: #e54725;
+  --printy-brand-soft: #f3d9c6;
+  --printy-success: #43866b;
+  --printy-success-soft: #e2efe6;
+  --printy-danger: #bc5550;
+  --printy-danger-soft: #f9e8e4;
+  --printy-warn-soft: #f8e7db;
+
+  /* Gradients */
+  --printy-gradient-brand: linear-gradient(
+    135deg,
+    #de7a4e 0%,
+    #c25a36 100%
+  );
+  --printy-gradient-dark: linear-gradient(135deg, #3b3f47 0%, #2b2e34 100%);
+
+  /* Neumorphic shadows (from SVG filters neuR / neuS / neuI) */
+  --printy-shadow-raised: 4px 5px 8px rgba(201, 198, 189, 0.8),
+    -3px -3px 6px rgba(255, 255, 255, 0.95);
+  --printy-shadow-raised-sm: 2px 2.5px 4px rgba(201, 198, 189, 0.6),
+    -1.8px -1.8px 3.6px rgba(255, 255, 255, 0.9);
+  --printy-shadow-raised-lg: 8px 10px 18px rgba(201, 198, 189, 0.75),
+    -6px -6px 12px rgba(255, 255, 255, 0.9);
+  --printy-shadow-inset: inset 2.2px 2.2px 4px rgba(201, 198, 189, 0.85),
+    inset -2.2px -2.2px 4px rgba(255, 255, 255, 0.95);
+  --printy-shadow-inset-sm: inset 1.4px 1.4px 2.8px rgba(201, 198, 189, 0.55),
+    inset -1.4px -1.4px 2.8px rgba(255, 255, 255, 0.8);
+
+  /* Radii */
+  --printy-radius-card: 14px;
+  --printy-radius-panel: 12px;
+  --printy-radius-control: 10px;
+  --printy-radius-chip: 8px;
+  --printy-radius-pill: 999px;
+
+  /* Type */
+  --printy-text-2xs: 10.5px;
+  --printy-text-xs: 12px;
+  --printy-text-sm: 13px;
+  --printy-text-base: 14.5px;
+  --printy-text-lg: 16px;
+  --printy-text-xl: 18px;
+  --printy-text-2xl: 27px;
+  --printy-letter-spacing-caps: 0.6px;
+
+  /* Layout */
+  --printy-sidebar-width: 248px;
+  --printy-header-height: 72px;
+  --printy-content-max: 1200px;
+}

@@ -1,0 +1,177 @@
+@import "tailwindcss";
+@import "./design-tokens.css";
+@import "./neumorphism.css";
+
+/*
+  Brand typefaces served from /public/fonts (supplied Drive source set).
+  Aglet Sans carries the UI; Montserrat Variable is the supplied fallback.
+*/
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet-sans-regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet-sans-semibold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet-sans-bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet-sans-ultra.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Montserrat";
+  src: url("/fonts/montserrat-var.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+  Design tokens extracted from the supplied `printy-neumorphic.svg` source
+  (cream foundation #ECE9E0, ink #292D35, terracotta #D66A42→#C25A36,
+  neumorphic dual-shadow surfaces). See docs/design-inventory.md.
+*/
+@theme {
+  --color-cream: #ece9e0;
+  --color-surface: #f0eee8;
+  --color-surface-2: #eae8e1;
+  --color-surface-3: #e7e3d6;
+  --color-ink: #292d35;
+  --color-ink-2: #4b4e57;
+  --color-ink-3: #2f3238;
+  --color-muted: #7e7d76;
+  --color-muted-2: #9a9587;
+  --color-line: #ddd8c9;
+  --color-line-2: #d6d0bf;
+  --color-brand: #d66a42;
+  --color-brand-2: #c25a36;
+  --color-brand-3: #bd5735;
+  --color-brand-deep: #e54725;
+  --color-brand-soft: #f3d9c6;
+  --color-success: #43866b;
+  --color-success-soft: #e2efe6;
+  --color-danger: #bc5550;
+  --color-danger-soft: #f9e8e4;
+  --color-warn-soft: #f8e7db;
+
+  --font-sans: "Aglet Sans", "AgletSansVF", Montserrat, "Helvetica Neue", Arial,
+    sans-serif;
+
+  --shadow-raised: 4px 5px 8px rgba(201, 198, 189, 0.8),
+    -3px -3px 6px rgba(255, 255, 255, 0.95);
+  --shadow-raised-sm: 2px 2.5px 4px rgba(201, 198, 189, 0.6),
+    -1.8px -1.8px 3.6px rgba(255, 255, 255, 0.9);
+  --shadow-raised-lg: 8px 10px 18px rgba(201, 198, 189, 0.75),
+    -6px -6px 12px rgba(255, 255, 255, 0.9);
+  --shadow-inset: inset 2.2px 2.2px 4px rgba(201, 198, 189, 0.85),
+    inset -2.2px -2.2px 4px rgba(255, 255, 255, 0.95);
+  --shadow-inset-sm: inset 1.4px 1.4px 2.8px rgba(201, 198, 189, 0.55),
+    inset -1.4px -1.4px 2.8px rgba(255, 255, 255, 0.8);
+
+  --radius-card: 14px;
+  --radius-panel: 12px;
+  --radius-control: 10px;
+  --radius-chip: 8px;
+
+  --text-2xs: 10.5px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14.5px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 27px;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.45;
+  }
+
+  /* Visible focus state for keyboard users on every interactive element. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--color-brand-soft);
+  }
+}
+
+@layer components {
+  .container-page {
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: 1rem;
+  }
+  @media (min-width: 640px) {
+    .container-page {
+      padding-inline: 1.5rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .container-page {
+      padding-inline: 2rem;
+    }
+  }
+
+  .eyebrow {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--color-muted);
+  }
+
+  .label-caps {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--color-muted);
+  }
+}
+
+/* Thin, theme-matched scrollbars for panels and threads. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-2) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-line-2);
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}

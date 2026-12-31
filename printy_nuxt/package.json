@@ -1,0 +1,40 @@
+{
+  "name": "printy-nuxt",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Printy — Nuxt 4 frontend for managed printing in Kenya.",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "build:server": "nuxt build",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "generate": "nuxt generate"
+  },
+  "dependencies": {
+    "@pinia/nuxt": "^0.11.0",
+    "nuxt": "^4.0.0",
+    "ofetch": "^1.4.1",
+    "pinia": "^3.0.1",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^22.10.5",
+    "@vue/test-utils": "^2.4.6",
+    "happy-dom": "^16.7.2",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.0.5",
+    "vue-tsc": "^3.1.4"
+  },
+  "packageManager": "yarn@1.22.22",
+  "engines": {
+    "node": ">=20"
+  }
+}

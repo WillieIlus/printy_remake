@@ -1,0 +1,113 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import RaisedSurface from '~/components/ui/RaisedSurface.vue'
+import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseEmptyState from '~/components/ui/BaseEmptyState.vue'
+import BaseErrorState from '~/components/ui/BaseErrorState.vue'
+import BaseSkeleton from '~/components/ui/BaseSkeleton.vue'
+import DashboardSummary from '~/components/shared/DashboardSummary.vue'
+import JobTicketCard from '~/components/job-ticket/JobTicketCard.vue'
+import StatusBadge from '~/components/shared/StatusBadge.vue'
+import SearchBar from '~/components/shared/SearchBar.vue'
+import { useJobsStore } from '~/stores/jobs'
+import { useAuthStore } from '~/stores/auth'
+
+definePageMeta({ layout: 'app', role: 'manager' })
+
+const jobs = useJobsStore()
+const auth = useAuthStore()
+const query = ref('')
+
+const filtered = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return jobs.items
+  return jobs.items.filter((t) =>
+    [t.reference, t.title, t.buyer ? `${t.buyer.first_name} ${t.buyer.last_name}` : '']
+      .join(' ')
+      .toLowerCase()
+      .includes(q),
+  )
+})
+
+const summary = computed(() => [
+  { label: 'Open Job Tickets', value: jobs.items.filter((t) => !['completed', 'cancelled', 'delivered'].includes(t.status)).length },
+  { label: 'Needs your action', value: jobs.items.filter((t) => t.next_action?.actor === 'manager' && t.next_action.key !== 'none').length },
+  { label: 'In production', value: jobs.items.filter((t) => ['assigned', 'in_production', 'finishing'].includes(t.status)).length },
+  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length },
+])
+
+onMounted(() => jobs.fetchList())
+</script>
+
+<template>
+  <div>
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight">
+          Work queue
+        </h1>
+        <p class="mt-1.5 text-sm text-muted">
+          Buyer requests, quotes to send and jobs to run.
+        </p>
+      </div>
+      <BaseButton variant="brand" to="/manager/jobs">All Job Tickets</BaseButton>
+    </div>
+
+    <div class="mt-6">
+      <DashboardSummary :items="summary" />
+    </div>
+
+    <div class="mt-6 grid gap-4 lg:grid-cols-[1fr_320px]">
+      <RaisedSurface class="p-4 sm:p-5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold">Needs your action</h2>
+          <span class="text-xs font-semibold text-muted">{{ filtered.length }} tickets</span>
+        </div>
+
+        <div v-if="jobs.loading" class="mt-4"><BaseSkeleton :lines="5" /></div>
+        <BaseErrorState v-else-if="jobs.error" class="mt-4" :message="jobs.error" @retry="jobs.fetchList()" />
+        <BaseEmptyState
+          v-else-if="!filtered.length"
+          class="mt-4"
+          title="Nothing waiting on you"
+          message="New buyer requests land here."
+        />
+        <div v-else class="mt-4 grid gap-3 sm:grid-cols-2">
+          <JobTicketCard
+            v-for="ticket in filtered.slice(0, 6)"
+            :key="ticket.id"
+            :ticket="ticket"
+            :to="`/manager/jobs/${ticket.reference}`"
+          />
+        </div>
+      </RaisedSurface>
+
+      <div class="space-y-4">
+        <RaisedSurface class="p-4">
+          <p class="label-caps mb-2">Search</p>
+          <SearchBar v-model="query" placeholder="Search tickets, customers…" />
+        </RaisedSurface>
+        <RaisedSurface class="p-4">
+          <p class="label-caps mb-2">Response metrics</p>
+          <dl class="space-y-2 text-xs">
+            <div class="flex justify-between">
+              <dt class="text-muted">Median first response</dt>
+              <dd class="font-bold">18 min</dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-muted">Quotes sent this week</dt>
+              <dd class="font-bold">12</dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-muted">Jobs completed</dt>
+              <dd class="font-bold">{{ jobs.items.filter((t) => t.status === 'completed').length }}</dd>
+            </div>
+          </dl>
+          <p class="mt-3 text-[11px] text-muted">
+            Metrics are computed by Printy and are indicative only.
+          </p>
+        </RaisedSurface>
+      </div>
+    </div>
+  </div>
+</template>

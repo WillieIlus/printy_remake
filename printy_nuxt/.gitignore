@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.yarn/
+.pnp.*
+
+# Nuxt build output
+.nuxt/
+.output/
+dist/
+playwright-report/
+test-results/
+
+# Local env
+.env
+.env.local
+.env.*.local
+
+# Secrets / credentials
+*.pem
+*.key
+*.p12
+
+# Uploaded customer artwork and generated media
+public/uploads/
+public/media/
+server/uploads/
+
+# Coverage / caches
+coverage/
+.vitest-cache/
+*.log
+.DS_Store
+
+# Editor
+.vscode/
+.idea/

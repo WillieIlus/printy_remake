@@ -1,0 +1,105 @@
+/*
+  Neumorphic surfaces reproduced in CSS from the SVG filters.
+
+  neuR  -> .neu-raised      (cards, sidebars, primary panels)
+  neuS  -> .neu-raised-sm   (chips, small cards, list rows)
+  neuI  -> .neu-inset       (inputs, wells, drop zones, progress tracks)
+  neuI2 -> .neu-inset-sm    (subtle wells)
+  neuBtn-> .neu-btn         (raised buttons; :active presses in)
+
+  Contrast is deliberately kept above "barely visible": controls carry a
+  1.2px hairline and/or a fill step so they remain identifiable.
+*/
+
+.neu-raised {
+  background: var(--printy-surface);
+  border: 1px solid var(--printy-line-2);
+  border-radius: var(--printy-radius-card);
+  box-shadow: var(--printy-shadow-raised);
+}
+
+.neu-raised-sm {
+  background: var(--printy-surface);
+  border: 1px solid var(--printy-line);
+  border-radius: var(--printy-radius-panel);
+  box-shadow: var(--printy-shadow-raised-sm);
+}
+
+.neu-raised-lg {
+  background: var(--printy-surface);
+  border: 1px solid var(--printy-line-2);
+  border-radius: var(--printy-radius-card);
+  box-shadow: var(--printy-shadow-raised-lg);
+}
+
+.neu-inset {
+  background: var(--printy-surface-3);
+  border: 1px solid var(--printy-line);
+  border-radius: var(--printy-radius-control);
+  box-shadow: var(--printy-shadow-inset);
+}
+
+.neu-inset-sm {
+  background: var(--printy-surface-2);
+  border: 1px solid var(--printy-line);
+  border-radius: var(--printy-radius-chip);
+  box-shadow: var(--printy-shadow-inset-sm);
+}
+
+.neu-btn {
+  background: var(--printy-surface);
+  border: 1px solid var(--printy-line-2);
+  border-radius: var(--printy-radius-control);
+  box-shadow: var(--printy-shadow-raised-sm);
+  transition: box-shadow 120ms ease, transform 120ms ease,
+    background-color 120ms ease;
+}
+
+.neu-btn:hover {
+  box-shadow: var(--printy-shadow-raised);
+}
+
+.neu-btn:active {
+  box-shadow: var(--printy-shadow-inset-sm);
+  transform: translateY(1px);
+}
+
+.neu-btn:disabled {
+  box-shadow: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Primary terracotta action — solid gradient with a soft drop shadow. */
+.neu-btn-brand {
+  background: var(--printy-gradient-brand);
+  border: 1px solid var(--printy-brand-3);
+  color: #fff;
+  border-radius: var(--printy-radius-control);
+  box-shadow: 3px 4px 8px rgba(194, 90, 54, 0.35),
+    -2px -2px 5px rgba(255, 255, 255, 0.7);
+  transition: filter 120ms ease, transform 120ms ease;
+}
+
+.neu-btn-brand:hover {
+  filter: brightness(1.05);
+}
+
+.neu-btn-brand:active {
+  transform: translateY(1px);
+  box-shadow: var(--printy-shadow-inset-sm);
+}
+
+/* Inset progress track and inputs share the same well treatment. */
+.neu-track {
+  background: var(--printy-surface-3);
+  border-radius: var(--printy-radius-pill);
+  box-shadow: var(--printy-shadow-inset-sm);
+  overflow: hidden;
+}
+
+/* Stage rail connector line inside inset panels. */
+.neu-hairline {
+  border-color: var(--printy-line);
+}
