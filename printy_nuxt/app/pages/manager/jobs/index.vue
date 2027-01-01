@@ -44,6 +44,16 @@ watch(
 )
 
 // Chip labels per the design (screen 10).
+const stageFilters = [
+  { label: 'All stages', value: 'stage_all' },
+  { label: 'Quote', value: 'stage_quote' },
+  { label: 'Payment', value: 'stage_payment' },
+  { label: 'Artwork', value: 'stage_artwork' },
+  { label: 'Production', value: 'stage_production' },
+  { label: 'Delivery', value: 'stage_delivery' },
+]
+const stageFilter = ref('stage_all')
+
 const filters = [
   { value: 'all', label: 'All' },
   { value: 'action', label: 'Needs my action' },
@@ -58,6 +68,7 @@ const filters = [
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
   return jobs.items.filter((t) => {
+    if (stageFilter.value !== 'stage_all' && t.current_stage !== stageFilter.value.replace('stage_', '')) return false
     if (filter.value === 'action' && !(t.next_action?.actor === 'manager' && t.next_action.key !== 'none' && !t.next_action.disabled)) return false
     if (filter.value === 'awaiting_buyer' && !(t.next_action && t.next_action.actor === 'buyer' && t.next_action.key !== 'none')) return false
     if (filter.value === 'awaiting_printer' && !(t.next_action && t.next_action.actor === 'printer' && t.next_action.key !== 'none')) return false
@@ -71,7 +82,7 @@ const filtered = computed(() => {
 })
 
 const pageItems = computed(() => filtered.value.slice((page.value - 1) * perPage, page.value * perPage))
-watch([query, filter], () => (page.value = 1))
+watch([query, filter, stageFilter], () => (page.value = 1))
 onMounted(() => jobs.fetchList())
 </script>
 
@@ -86,6 +97,10 @@ onMounted(() => jobs.fetchList())
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="w-full sm:w-80"><SearchBar v-model="query" placeholder="Search tickets…" /></div>
         <FilterBar :filters="filters" :active="filter" @select="filter = $event" />
+      </div>
+      <!-- Screen 13: all five stages in one list — filter by stage or responsibility -->
+      <div class="mt-3 border-t border-line pt-3">
+        <FilterBar :filters="stageFilters" :active="stageFilter" @select="stageFilter = $event" />
       </div>
     </RaisedSurface>
 

@@ -5,7 +5,7 @@ import { useAuthStore } from '~/stores/auth'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
 import { timeAgo } from '~/utils/ago'
-import { formatDateTime } from '~/utils/format'
+import { formatDateTime, formatKes } from '~/utils/format'
 
 const props = defineProps<{ ticket: JobTicket; to?: string }>()
 
@@ -81,6 +81,18 @@ const actionLabel = computed(() => {
   if (!action || action.key === 'none' || action.disabled) return ''
   return action.label
 })
+
+/** The design's money line: "KES 4,120 · M-Pesa pending". */
+const moneyLine = computed(() => {
+  const total = props.ticket.quote?.financials?.client_total ?? props.ticket.payment?.amount ?? null
+  if (total == null || !total) return null
+  const pay = props.ticket.payment
+  if (pay && !['paid', 'confirmed', 'released'].includes(pay.status)) {
+    const method = pay.method === 'mpesa' ? 'M-Pesa' : pay.method
+    return `${formatKes(total)} · ${method} pending`
+  }
+  return formatKes(total)
+})
 </script>
 
 <template>
@@ -101,6 +113,9 @@ const actionLabel = computed(() => {
             <p class="mt-1 truncate text-sm font-bold text-ink">{{ ticket.title }}</p>
             <p class="mt-0.5 truncate text-xs text-muted">
               {{ ticket.buyer?.shop_name || [ticket.buyer?.first_name, ticket.buyer?.last_name].filter(Boolean).join(' ') || '—' }}
+            </p>
+            <p v-if="moneyLine" class="mt-0.5 truncate text-xs font-bold tabular-nums text-ink-2">
+              {{ moneyLine }}
             </p>
           </div>
           <div class="flex shrink-0 flex-col items-end gap-1.5 text-right">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { JobTicket } from '~/types'
 import { useJobsStore } from '~/stores/jobs'
 import { useAuthStore } from '~/stores/auth'
 import { useToastStore } from '~/stores/toast'
@@ -15,13 +16,13 @@ import { timeAgo } from '~/utils/ago'
  * The button either performs the server-declared action (production jobs) or
  * routes to the right flow (quote-stage → pricing page). Never invents codes.
  */
-const props = defineProps<{ compact?: boolean }>()
+const props = defineProps<{ compact?: boolean; ticket?: JobTicket | null }>()
 
 const jobs = useJobsStore()
 const auth = useAuthStore()
 const toasts = useToastStore()
 
-const ticket = computed(() => jobs.current)
+const ticket = computed(() => props.ticket ?? jobs.current)
 const action = computed(() => ticket.value?.next_action ?? null)
 const isMine = computed(
   () => Boolean(action.value && action.value.key !== 'none' && !action.value.disabled

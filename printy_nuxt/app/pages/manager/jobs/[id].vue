@@ -9,6 +9,7 @@ import BaseSkeleton from '~/components/ui/BaseSkeleton.vue'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
 import JobTicketHeader from '~/components/job-ticket/JobTicketHeader.vue'
 import JobTicketStageRail from '~/components/job-ticket/JobTicketStageRail.vue'
+import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import JobTicketAction from '~/components/job-ticket/JobTicketAction.vue'
 import JobTicketTimeline from '~/components/job-ticket/JobTicketTimeline.vue'
 import DeliveryTracker from '~/components/artwork/DeliveryTracker.vue'
@@ -136,6 +137,8 @@ const handoverSteps = computed(() => {
       <JobTicketHeader :ticket="ticket" context="manager" />
 
       <JobTicketStageRail :ticket="ticket" />
+
+      <TicketStagePanel :ticket="ticket" />
 
       <JobTicketAction
         :action="jobs.nextAction"

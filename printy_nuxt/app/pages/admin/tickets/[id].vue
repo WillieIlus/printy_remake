@@ -6,6 +6,7 @@ import BaseSkeleton from '~/components/ui/BaseSkeleton.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import JobTicketHeader from '~/components/job-ticket/JobTicketHeader.vue'
 import JobTicketStageRail from '~/components/job-ticket/JobTicketStageRail.vue'
+import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import JobTicketTimeline from '~/components/job-ticket/JobTicketTimeline.vue'
 import DeliveryTracker from '~/components/artwork/DeliveryTracker.vue'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
@@ -45,6 +46,8 @@ watch(reference, load)
     <div v-else-if="ticket" class="space-y-4">
       <JobTicketHeader :ticket="ticket" context="admin" />
       <JobTicketStageRail :ticket="ticket" />
+
+      <TicketStagePanel :ticket="ticket" />
 
       <div class="grid gap-4 lg:grid-cols-2">
         <RaisedSurface class="p-4 sm:p-5">
