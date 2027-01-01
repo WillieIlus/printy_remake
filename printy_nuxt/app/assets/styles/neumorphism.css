@@ -7,7 +7,7 @@
 
 :root {
   /* Paper primitives (buttons, cards, dialogs). */
-  --card-stock: #fdfbf4;
+  --card-stock: #eae8e1;
   --paper: #f6f4ee;
   --paper-2: #ece8de;
   --hairline: rgb(28 24 20 / 0.14);
@@ -23,12 +23,12 @@
   --radius-btn: 0.75rem;
 
   /* Shared neu tokens (rails, panes, chat shells, dashboards). */
-  --neu-canvas: #f6f4ee;
-  --neu-raised: #fdfbf4;
-  --neu-raised-2: #f4f0e8;
-  --neu-inset: #efebe3;
-  --neu-pane: #fdfbf4;
-  --neu-rail: #f4f0e8;
+  --neu-canvas: #f0eee8;
+  --neu-raised: #eae8e1;
+  --neu-raised-2: #e7e3d5;
+  --neu-inset: #ffffff;
+  --neu-pane: #f7f5ef;
+  --neu-rail: #e7e3d5;
   --neu-rule: rgb(28 24 20 / 0.12);
   --neu-light: rgb(255 255 255 / 0.88);
   --neu-dark: rgb(186 176 160 / 0.36);
