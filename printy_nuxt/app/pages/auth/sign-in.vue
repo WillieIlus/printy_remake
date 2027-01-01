@@ -2,6 +2,7 @@
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseInput from '~/components/ui/BaseInput.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
+import { roleHome } from '~/utils/navigation'
 
 definePageMeta({ layout: 'auth', public: true })
 
@@ -22,7 +23,7 @@ async function submit() {
   const ok = await auth.signIn(email.value.trim(), password.value)
   if (ok) {
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
-    await navigateTo(redirect || `/${auth.activeRole || 'buyer'}`)
+    await navigateTo(redirect || roleHome(auth.activeRole))
   }
 }
 </script>

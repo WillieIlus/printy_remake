@@ -46,23 +46,11 @@ function csrfToken(): string {
   return value ? decodeURIComponent(value) : ''
 }
 
-/**
- * Backend role vocabulary (accounts/services/roles.py): client / partner /
- * production / super_admin. The frontend's buyer / manager / printer / admin
- * map onto those when the active-role header is sent.
- */
-const ROLE_HEADER_VALUE: Record<string, string> = {
-  buyer: 'client',
-  manager: 'partner',
-  printer: 'production',
-  admin: 'super_admin',
-}
-
 function roleHeader(): Record<string, string> {
   const role = (globalThis as unknown as { __printy_role__?: string })
     .__printy_role__
   if (!role) return {}
-  const value = ROLE_HEADER_VALUE[role] ?? role
+  const value = ROLE_TO_BACKEND_ROLE[role] ?? role
   return { 'X-Printy-Active-Role': value }
 }
 
