@@ -96,6 +96,19 @@ def priced_shop(owner, name, slug, city, area, single, double):
     ):
         Paper.objects.get_or_create(shop=shop, name=paper_kwargs["name"], defaults=paper_kwargs)
 
+    # Sticker stock so the calculator's label_sticker product can price
+    # (sticker usage requires TICTAC-category stock).
+    Paper.objects.get_or_create(
+        shop=shop,
+        name=f"{name} Tictac Sticker 100gsm",
+        defaults=dict(
+            sheet_size="SRA3", gsm=100, paper_type="GLOSS", category="tictac",
+            buying_price=Decimal("2.50"), selling_price=Decimal("55.00"),
+            width_mm=320, height_mm=450, is_active=True, is_default=False,
+            is_sticker_stock=True,
+        ),
+    )
+
     PrintingRate.objects.get_or_create(
         machine=machine, sheet_size="SRA3", color_mode="COLOR",
         defaults=dict(single_price=single, double_price=double, is_active=True, is_default=True),
