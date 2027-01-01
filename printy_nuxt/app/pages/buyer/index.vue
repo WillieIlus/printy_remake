@@ -46,10 +46,10 @@ const filtered = computed(() => {
 onMounted(() => jobs.fetchList())
 
 const summary = computed(() => [
-  { label: 'Open tickets', value: jobs.items.filter((t) => t.status !== 'completed').length },
-  { label: 'In production', value: jobs.items.filter((t) => ['paid', 'in_production', 'finishing', 'quality_check'].includes(t.status)).length },
-  { label: 'In delivery', value: jobs.items.filter((t) => ['ready', 'dispatched', 'delivered'].includes(t.status)).length },
-  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length },
+  { label: 'Open tickets', value: jobs.items.filter((t) => t.status !== 'completed').length, to: '/buyer/jobs?f=open' },
+  { label: 'In production', value: jobs.items.filter((t) => ['paid', 'in_production', 'finishing', 'quality_check'].includes(t.status)).length, to: '/buyer/jobs?f=in_production' },
+  { label: 'In delivery', value: jobs.items.filter((t) => ['ready', 'dispatched', 'delivered'].includes(t.status)).length, to: '/buyer/jobs?f=delivery' },
+  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length, to: '/buyer/jobs?f=completed' },
 ])
 </script>
 

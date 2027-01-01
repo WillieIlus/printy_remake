@@ -24,10 +24,10 @@ const filtered = computed(() => {
 })
 
 const summary = computed(() => [
-  { label: 'Assigned jobs', value: jobs.items.length },
-  { label: 'Needs you', value: jobs.items.filter((t) => t.next_action && t.next_action.actor === 'printer' && t.next_action.key !== 'none').length },
-  { label: 'In production', value: jobs.items.filter((t) => ['in_production', 'finishing'].includes(t.status)).length },
-  { label: 'Ready to dispatch', value: jobs.items.filter((t) => t.status === 'ready').length },
+  { label: 'Assigned jobs', value: jobs.items.length, to: '/printer/jobs?f=all' },
+  { label: 'Needs you', value: jobs.items.filter((t) => t.next_action && t.next_action.actor === 'printer' && t.next_action.key !== 'none').length, to: '/printer/jobs?f=action' },
+  { label: 'In production', value: jobs.items.filter((t) => ['in_production', 'finishing'].includes(t.status)).length, to: '/printer/jobs?f=production' },
+  { label: 'Ready to dispatch', value: jobs.items.filter((t) => t.status === 'ready').length, to: '/printer/jobs?f=ready' },
 ])
 
 onMounted(() => jobs.fetchList())
