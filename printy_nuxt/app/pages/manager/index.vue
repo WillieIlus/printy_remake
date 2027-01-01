@@ -30,10 +30,10 @@ const filtered = computed(() => {
 })
 
 const summary = computed(() => [
-  { label: 'Open Job Tickets', value: jobs.items.filter((t) => !['completed', 'cancelled', 'delivered'].includes(t.status)).length },
-  { label: 'Needs your action', value: jobs.items.filter((t) => t.next_action?.actor === 'manager' && t.next_action.key !== 'none').length },
-  { label: 'In production', value: jobs.items.filter((t) => ['assigned', 'in_production', 'finishing'].includes(t.status)).length },
-  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length },
+  { label: 'Open Job Tickets', value: jobs.items.filter((t) => !['completed', 'cancelled', 'delivered'].includes(t.status)).length, to: '/manager/jobs?f=open' },
+  { label: 'Needs your action', value: jobs.items.filter((t) => t.next_action?.actor === 'manager' && t.next_action.key !== 'none').length, to: '/manager/jobs?f=action' },
+  { label: 'In production', value: jobs.items.filter((t) => ['assigned', 'in_production', 'finishing'].includes(t.status)).length, to: '/manager/jobs?f=production' },
+  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length, to: '/manager/jobs?f=completed' },
 ])
 
 onMounted(() => jobs.fetchList())

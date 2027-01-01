@@ -28,10 +28,10 @@ const filtered = computed(() => {
 })
 
 const summary = computed(() => [
-  { label: 'Open Job Tickets', value: jobs.items.filter((t) => t.status !== 'completed').length },
-  { label: 'In production', value: jobs.items.filter((t) => ['paid', 'in_production', 'finishing', 'quality_check'].includes(t.status)).length },
-  { label: 'Needs admin action', value: jobs.items.filter((t) => t.status === 'disputed' || t.next_action?.key === 'none').length, tone: 'warning' as const },
-  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length },
+  { label: 'Open Job Tickets', value: jobs.items.filter((t) => t.status !== 'completed').length, to: '/admin/tickets?f=open' },
+  { label: 'In production', value: jobs.items.filter((t) => ['paid', 'in_production', 'finishing', 'quality_check'].includes(t.status)).length, to: '/admin/tickets?f=production' },
+  { label: 'Needs admin action', value: jobs.items.filter((t) => t.status === 'disputed').length, tone: 'warning' as const, to: '/admin/tickets?f=attention' },
+  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length, to: '/admin/tickets?f=completed' },
 ])
 
 onMounted(() => jobs.fetchList())
@@ -89,10 +89,10 @@ onMounted(() => jobs.fetchList())
         <RaisedSurface class="p-4">
           <p class="label-caps mb-2">Platform</p>
           <ul class="space-y-2 text-xs">
-            <li class="flex justify-between"><span class="text-muted">Users</span><NuxtLink to="/admin/users" class="font-bold text-brand">248</NuxtLink></li>
-            <li class="flex justify-between"><span class="text-muted">Managers</span><NuxtLink to="/admin/managers" class="font-bold text-brand">38</NuxtLink></li>
-            <li class="flex justify-between"><span class="text-muted">Printers</span><NuxtLink to="/admin/printers" class="font-bold text-brand">34</NuxtLink></li>
-            <li class="flex justify-between"><span class="text-muted">Disputes</span><NuxtLink to="/admin/disputes" class="font-bold text-brand">0 open</NuxtLink></li>
+            <li class="flex justify-between items-center"><span class="text-muted">Users</span><NuxtLink to="/admin/users" class="font-bold text-brand">Manage →</NuxtLink></li>
+            <li class="flex justify-between items-center"><span class="text-muted">Managers</span><NuxtLink to="/admin/managers" class="font-bold text-brand">Manage →</NuxtLink></li>
+            <li class="flex justify-between items-center"><span class="text-muted">Printers</span><NuxtLink to="/admin/printers" class="font-bold text-brand">Manage →</NuxtLink></li>
+            <li class="flex justify-between items-center"><span class="text-muted">Disputes</span><NuxtLink to="/admin/disputes" class="font-bold text-brand">Open →</NuxtLink></li>
           </ul>
         </RaisedSurface>
       </div>

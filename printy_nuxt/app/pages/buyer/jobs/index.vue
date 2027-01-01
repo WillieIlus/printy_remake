@@ -14,10 +14,25 @@ import { useJobsStore } from '~/stores/jobs'
 definePageMeta({ layout: 'app', role: 'buyer' })
 
 const jobs = useJobsStore()
+const route = useRoute()
 const query = ref('')
-const filter = ref('all')
 const page = ref(1)
 const perPage = 10
+
+// Dashboard summary cards deep-link here with ?f=<filter>.
+const FILTER_VALUES = ['all', 'open', 'in_production', 'delivery', 'completed']
+function filterFromRoute(): string {
+  const raw = String(route.query.f ?? '')
+  return FILTER_VALUES.includes(raw) ? raw : 'all'
+}
+const filter = ref(filterFromRoute())
+watch(
+  () => route.query.f,
+  () => {
+    filter.value = filterFromRoute()
+    page.value = 1
+  },
+)
 
 const filters = [
   { value: 'all', label: 'All' },
@@ -32,6 +47,8 @@ const filtered = computed(() => {
   return jobs.items.filter((ticket) => {
     if (filter.value === 'open' && ticket.status === 'completed') return false
     if (filter.value === 'completed' && ticket.status !== 'completed') return false
+    if (filter.value === 'in_production' && !['paid', 'in_production', 'finishing', 'quality_check'].includes(ticket.status)) return false
+    if (filter.value === 'delivery' && !['ready', 'dispatched', 'delivered'].includes(ticket.status)) return false
     if (!q) return true
     return [ticket.reference, ticket.title].join(' ').toLowerCase().includes(q)
   })
