@@ -1,16 +1,27 @@
 <script setup lang="ts">
 import type { JobTicket } from '~/types'
-import { computed } from 'vue'
+import { computed, resolveComponent } from 'vue'
 import { useAuthStore } from '~/stores/auth'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
+import { timeAgo } from '~/utils/ago'
+import { formatDateTime } from '~/utils/format'
 
 const props = defineProps<{ ticket: JobTicket; to?: string }>()
 
 const auth = useAuthStore()
-
+const linkComponent = resolveComponent('NuxtLink')
 const href = computed(() => props.to ?? null)
 const stage = computed(() => props.ticket.current_stage)
+
+/** Absolute + relative timestamps (the design's "12:32 PM / 2h ago" pair). */
+const when = computed(() => {
+  const iso = props.ticket.created_at || props.ticket.updated_at || null
+  return {
+    absolute: iso ? formatDateTime(iso) : '',
+    relative: timeAgo(iso),
+  }
+})
 
 /**
  * The design's ticket cards: a left status strip + right-side action column.
@@ -23,8 +34,7 @@ const isCompleted = computed(() => props.ticket.status === 'completed')
 const needsMe = computed(() => {
   const action = props.ticket.next_action
   if (!action || action.key === 'none' || action.disabled) return false
-  const viewer = auth.activeRole
-  return action.actor === viewer
+  return action.actor === auth.activeRole
 })
 const strip = computed(() => {
   const t = props.ticket
@@ -68,16 +78,16 @@ const ball = computed(() => {
 
 const actionLabel = computed(() => {
   const action = props.ticket.next_action
-  if (!action || action.key === 'none') return ''
+  if (!action || action.key === 'none' || action.disabled) return ''
   return action.label
 })
 </script>
 
 <template>
   <component
-    :is="href ? 'NuxtLink' : 'div'"
+    :is="href ? linkComponent : 'div'"
     :to="href || undefined"
-    class="neu-raised-sm block overflow-hidden transition hover:shadow-raised"
+    class="card-double neu-raised-sm block cursor-pointer overflow-hidden transition hover:shadow-raised"
   >
     <div class="flex items-stretch">
       <span class="w-[4px] flex-none" :class="strip" aria-hidden="true" />
@@ -94,7 +104,14 @@ const actionLabel = computed(() => {
             </p>
           </div>
           <div class="flex shrink-0 flex-col items-end gap-1.5 text-right">
-            <p v-if="actionLabel" class="text-[11px] font-bold text-ink">{{ actionLabel }}</p>
+            <!-- The design's timestamp pair: absolute + relative essence. -->
+            <p v-if="when.absolute" class="text-[11px] font-semibold tabular-nums text-ink-2">
+              {{ when.absolute }}
+            </p>
+            <p v-if="when.relative" class="text-[10px] font-semibold text-muted">
+              {{ when.relative }}
+            </p>
+            <p v-if="actionLabel" class="text-[11px] font-bold text-brand">{{ actionLabel }}</p>
             <div class="flex items-center gap-1.5">
               <BaseBadge v-if="ticket.payment" :tone="ticket.payment.status === 'paid' ? 'success' : 'warning'">
                 {{ ticket.payment.status === 'paid' ? 'Paid' : 'Unpaid' }}

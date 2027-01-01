@@ -39,8 +39,8 @@ const linkComponent = resolveComponent('NuxtLink')
       :key="item.label"
       :to="item.to"
       :aria-label="item.to ? `Open ${item.label}` : undefined"
-      class="neu-raised-sm block overflow-hidden p-0"
-      :class="item.to ? 'transition hover:-translate-y-0.5 hover:shadow-md' : ''"
+      class="card-double neu-raised-sm block overflow-hidden p-0"
+      :class="item.to ? 'cursor-pointer transition hover:-translate-y-0.5 hover:shadow-md' : ''"
     >
       <span
         class="block h-[5px] w-full"

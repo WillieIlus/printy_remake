@@ -44,6 +44,12 @@ const messages = computed(() => jobs.messages)
 
 async function load() {
   await jobs.fetchByReference(reference.value)
+  // Quote-stage tickets have no production job — their work happens in the
+  // pricing flow (design screens 11/16), so route there instead.
+  if (ticket.value?.current_stage === 'quote' && ticket.value.quote_request_id) {
+    await navigateTo(`/manager/pricing/${ticket.value.reference}`, { replace: true })
+    return
+  }
   if (ticket.value) {
     try {
       await artwork.fetchVersions(ticket.value.id)

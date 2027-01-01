@@ -91,6 +91,10 @@ function onVisible() {
   if (document.visibilityState === 'visible') tick()
 }
 
+function onManualRefresh() {
+  tick()
+}
+
 /**
  * Start the shared live connection. Safe to call from the app layout's setup;
  * it stops itself on unmount and never runs for signed-out visitors.
@@ -105,6 +109,7 @@ export function useLive() {
     startStream()
     startPolling()
     document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('printy:refresh', onManualRefresh as EventListener)
   })
 
   onBeforeUnmount(() => {
@@ -114,6 +119,7 @@ export function useLive() {
     source?.close()
     source = null
     document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('printy:refresh', onManualRefresh as EventListener)
     liveConnection.value = 'off'
   })
 
