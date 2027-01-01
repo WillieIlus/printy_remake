@@ -9,6 +9,7 @@ import BaseSkeleton from '~/components/ui/BaseSkeleton.vue'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
 import JobTicketHeader from '~/components/job-ticket/JobTicketHeader.vue'
 import JobTicketStageRail from '~/components/job-ticket/JobTicketStageRail.vue'
+import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import JobTicketAction from '~/components/job-ticket/JobTicketAction.vue'
 import JobTicketActivity from '~/components/job-ticket/JobTicketActivity.vue'
 import JobTicketTimeline from '~/components/job-ticket/JobTicketTimeline.vue'
@@ -126,6 +127,8 @@ const instructions = computed(() => {
       <JobTicketHeader :ticket="ticket" context="printer" />
 
       <JobTicketStageRail :ticket="ticket" />
+
+      <TicketStagePanel :ticket="ticket" />
 
       <JobTicketAction
         :action="jobs.nextAction"

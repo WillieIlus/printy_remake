@@ -4,13 +4,17 @@ import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 import InsetSurface from '~/components/ui/InsetSurface.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseInput from '~/components/ui/BaseInput.vue'
-import BaseBadge from '~/components/ui/BaseBadge.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import BaseSkeleton from '~/components/ui/BaseSkeleton.vue'
 import BaseEmptyState from '~/components/ui/BaseEmptyState.vue'
 import BaseTextarea from '~/components/ui/BaseTextarea.vue'
 import PriceBreakdown from '~/components/shared/PriceBreakdown.vue'
+import TicketStageRail from '~/components/job-ticket/TicketStageRail.vue'
+import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
+import TicketActionPanel from '~/components/job-ticket/TicketActionPanel.vue'
+import BaseBadge from '~/components/ui/BaseBadge.vue'
 import { useJobsStore } from '~/stores/jobs'
+import { timeAgo } from '~/utils/ago'
 import { useToastStore } from '~/stores/toast'
 import { formatKes } from '~/utils/format'
 
@@ -121,6 +125,9 @@ async function load() {
     }
     const data = await api.get<{ quote: QuoteDetail }>(`/dashboard/partner/quotes/${id}/`)
     quote.value = data.quote
+    // Load the ticket too so the stage rail / stage panel have live data.
+    const ref = data.quote.managed_job?.reference
+    if (ref) await jobs.fetchByReference(ref).catch(() => null)
     await loadOptions(id)
   } catch (err) {
     loadError.value = (err as { message?: string }).message ?? 'Could not load this request.'
@@ -214,8 +221,57 @@ const financials = computed(() => {
 
 const quantity = computed(() => {
   const asked = (quote.value?.client_request ?? {}) as Record<string, unknown>
-  return Number(asked.quantity ?? 0) || null
+  return Number(asked.quantity ?? 0) || Number(jobs.current?.quantity ?? 0) || null
 })
+
+/** Spec summary line under the title, from whatever the request carries. */
+const specLine = computed(() => {
+  const asked = (quote.value?.client_request ?? {}) as Record<string, unknown>
+  const parts: string[] = []
+  for (const key of ['size', 'dimensions', 'material', 'stock', 'sides', 'colours', 'color', 'finishings', 'finishing']) {
+    const v = asked[key]
+    if (v != null && v !== '' && v !== 'none') parts.push(String(v))
+  }
+  const spec = String(asked.summary ?? asked.spec_summary ?? '')
+  if (spec) parts.unshift(spec)
+  return parts.join(' · ')
+})
+
+/** Sent state — the workspace becomes the "quote sent, awaiting buyer" view. */
+const isSent = computed(() => {
+  const st = String(quote.value?.status ?? '')
+  return Boolean(st) && !['pending', 'draft', 'preparing', 'calculating', 'failed'].includes(st)
+})
+
+const sentTotal = computed(() => {
+  const resp = (quote.value?.latest_response ?? null) as Record<string, unknown> | null
+  const fromResp = resp ? Number(resp.client_total ?? resp.total ?? 0) : 0
+  return fromResp || Number((quote.value as unknown as Record<string, unknown> | null)?.client_total ?? 0) || null
+})
+
+const sentAt = computed(() => {
+  const resp = (quote.value?.latest_response ?? null) as Record<string, unknown> | null
+  const iso = (resp?.sent_at ?? resp?.created_at ?? null) as string | null
+  return iso ?? null
+})
+
+/** Buyer-facing quote card (screen 12's "What the buyer sees"). */
+const buyerView = computed(() => {
+  const resp = (quote.value?.latest_response ?? null) as Record<string, unknown> | null
+  if (!isSent.value || !resp) return null
+  const asked = (quote.value?.client_request ?? {}) as Record<string, unknown>
+  const num = (k: string) => Number(resp[k] ?? 0)
+  const total = num('client_total') || num('total') || sentTotal.value
+  if (!total) return null
+  return {
+    spec: `${quantity.value ? `${quantity.value} × ` : ''}${quote.value?.product || 'Print job'}${specLine.value ? ` · ${specLine.value}` : ''}`,
+    note: String(resp.note ?? ''),
+    total,
+    sentAt: sentAt.value,
+  }
+})
+
+const ticketCurrent = computed(() => jobs.current)
 
 async function prepareAndSend() {
   const id = quote.value?.id
@@ -280,130 +336,231 @@ onMounted(load)
       <BaseButton size="sm" to="/manager">Go to work queue</BaseButton>
     </BaseEmptyState>
 
-    <div v-else class="mt-6 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-      <div class="space-y-4">
-        <RaisedSurface class="p-5">
-          <p class="label-caps mb-3">Buyer request</p>
-          <p class="text-base font-bold">
-            {{ quote.product || quote.managed_job?.title || 'Print job' }}
-          </p>
-          <p class="text-sm text-ink-2">
-            Quantity {{ quantity ?? '—' }}
-            <template v-if="quote.managed_job"> · {{ quote.managed_job.reference }}</template>
-          </p>
-          <p class="mt-2 text-xs text-muted">
-            Client: {{ quote.client_name || quote.customer_name || '—' }}
-          </p>
-        </RaisedSurface>
-
-        <RaisedSurface class="p-5">
-          <div class="flex items-center justify-between">
-            <p class="label-caps">Choose a print shop</p>
-            <BaseBadge tone="brand">Real shop rate cards</BaseBadge>
-          </div>
-          <p class="mt-2 text-xs text-muted">
-            Production cost comes from the shop's own rate card via the matcher.
-            Shop identity is never shown to the buyer.
-          </p>
-
-          <BaseEmptyState
-            v-if="!options.length"
-            class="mt-4"
-            title="No matches yet"
-            message="No active printer can price this spec yet."
-            compact
-          />
-          <ul v-else class="mt-3 space-y-2">
-            <li v-for="option in options" :key="option.shopId">
-              <button
-                type="button"
-                class="w-full text-left"
-                :disabled="!option.eligible"
-                @click="selectedShopId = option.shopId"
-              >
-                <span
-                  :class="[
-                    'block rounded-control p-3.5 transition',
-                    selectedShopId === option.shopId ? 'neu-inset-sm' : 'neu-raised-sm',
-                    option.eligible ? '' : 'opacity-50',
-                  ]"
-                >
-                  <span class="flex items-center justify-between gap-2">
-                    <span class="text-sm font-bold">{{ option.shopName }}</span>
-                    <BaseBadge v-if="option.recommended" tone="brand">Recommended</BaseBadge>
-                  </span>
-                  <span class="mt-1 block text-xs text-muted">
-                    {{ option.shopLocation || 'Nairobi' }}
-                    <template v-if="option.turnaroundLabel"> · {{ option.turnaroundLabel }}</template>
-                  </span>
-                  <span class="mt-1 block text-xs" :class="option.priceAvailable ? 'text-ink-2' : 'text-warning'">
-                    <template v-if="option.priceAvailable && option.productionCost != null">
-                      Production cost {{ formatKes(option.productionCost) }}
-                    </template>
-                    <template v-else>{{ option.priceStatus.replace(/_/g, ' ') }}</template>
-                    <template v-if="!option.eligible"> · {{ option.ineligibleReason }}</template>
-                  </span>
-                </span>
-              </button>
-            </li>
-          </ul>
-        </RaisedSurface>
-      </div>
-
-      <div class="space-y-4">
-        <RaisedSurface class="p-5">
-          <p class="label-caps mb-3">Markup and margin</p>
-          <BaseInput
-            v-model.number="markupPercent"
-            label="Markup %"
-            type="number"
-            :min="0"
-            :max="100"
-          />
-          <p class="mt-2 text-xs text-muted">
-            Shop production {{ productionCost != null ? formatKes(productionCost) : '—' }} · your
-            markup {{ markupAmount != null ? formatKes(markupAmount) : '—' }}.
-          </p>
-
-          <div v-if="loadingPreview" class="mt-4"><BaseSkeleton :lines="4" /></div>
-          <div v-else-if="financials" class="mt-4">
-            <PriceBreakdown :financials="financials" reveal-internal />
-          </div>
-          <p v-else class="mt-4 text-xs text-muted">
-            Select a shop with a price to see the itemised split.
-          </p>
-        </RaisedSurface>
-
-        <RaisedSurface class="p-5">
-          <p class="label-caps mb-3">Send the quote</p>
-          <p class="text-sm text-ink-2">
-            To <span class="font-bold">{{ quote.client_name || quote.customer_name }}</span>
+    <template v-else>
+      <!-- Ticket header (screen 11): reference, title, spec, stage badge -->
+      <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p class="text-xs font-bold text-brand">{{ quote.managed_job?.reference || `Request #${quote.id}` }}</p>
+          <h1 class="mt-0.5 text-xl font-bold tracking-tight">
+            {{ quantity ? `${quantity} ` : '' }}{{ quote.product || quote.managed_job?.title || 'Print job' }}
+          </h1>
+          <p v-if="specLine" class="mt-1 text-xs text-muted">{{ specLine }}</p>
+          <p class="mt-1 text-xs text-muted">
+            Client: <span class="font-semibold text-ink-2">{{ quote.client_name || quote.customer_name || '—' }}</span>
             <template v-if="quote.client_phone"> · {{ quote.client_phone }}</template>
           </p>
-          <div class="mt-3">
-            <BaseTextarea
-              v-model="note"
-              label="Note to the buyer (optional)"
-              placeholder="Anything the buyer should know about this quote…"
-              :rows="2"
-            />
-          </div>
-          <InsetSurface class="mt-3 p-3 text-[11px] text-ink-2">
-            The buyer sees only their total. The shop price, your markup and the
-            Printy fee stay internal, and the split locks when the quote is sent.
-          </InsetSurface>
-          <BaseButton
-            class="mt-4"
-            variant="brand"
-            block
-            :loading="sending"
-            :disabled="!selectedShopId || !financials"
-            @click="prepareAndSend"
-          >
-            Prepare and send · {{ financials ? formatKes(financials.client_total) : '—' }}
-          </BaseButton>
-        </RaisedSurface>
+        </div>
+        <BaseBadge :tone="isSent ? 'success' : 'brand'">
+          {{ isSent ? 'QUOTE SENT · WITH BUYER' : 'IN QUOTE · WITH YOU' }}
+        </BaseBadge>
       </div>
-    </div>
+
+      <TicketStageRail v-if="ticketCurrent" :ticket="ticketCurrent" class="mb-4" />
+
+      <TicketStagePanel v-if="ticketCurrent" :ticket="ticketCurrent" class="mb-4" />
+
+      <!-- ============ SENT: awaiting-buyer view (screen 12) ============ -->
+      <div v-if="isSent" class="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+        <div class="space-y-4">
+          <TicketActionPanel :ticket="ticketCurrent" />
+
+          <RaisedSurface v-if="buyerView" class="p-5">
+            <div class="flex items-center justify-between gap-3">
+              <p class="label-caps mb-0">What the buyer sees</p>
+              <BaseBadge tone="ink">BUYER-FACING QUOTE</BaseBadge>
+            </div>
+            <dl class="mt-4 space-y-2.5 text-xs">
+              <div class="flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                <dt class="text-muted">Specification</dt>
+                <dd class="max-w-[60%] text-right font-semibold">{{ buyerView.spec }}</dd>
+              </div>
+              <div class="flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                <dt class="text-muted">Note</dt>
+                <dd class="max-w-[60%] text-right font-semibold">{{ buyerView.note || '—' }}</dd>
+              </div>
+              <div v-if="buyerView.sentAt" class="flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                <dt class="text-muted">Sent</dt>
+                <dd class="font-semibold">{{ buyerView.sentAt.slice(0, 10) }} · {{ timeAgo(buyerView.sentAt) }}</dd>
+              </div>
+              <div class="flex items-baseline justify-between gap-3 pt-1">
+                <dt class="label-caps text-[10px]">Final buyer price</dt>
+                <dd class="text-base font-bold text-brand">{{ formatKes(buyerView.total) }}</dd>
+              </div>
+            </dl>
+            <InsetSurface class="mt-4 p-3 text-[11px] text-ink-2">
+              No shop identity or cost breakdown is shown to the buyer — they see
+              price and timeline only.
+            </InsetSurface>
+          </RaisedSurface>
+
+          <RaisedSurface class="p-5">
+            <p class="label-caps mb-2">Payment — next stage after acceptance</p>
+            <p class="text-xs text-ink-2">
+              Not started. The M-Pesa prompt opens only after the buyer accepts this
+              quote<template v-if="sentTotal"> — outstanding amount will be
+              <span class="font-bold">{{ formatKes(sentTotal) }}</span></template>.
+            </p>
+          </RaisedSurface>
+        </div>
+
+        <div class="space-y-4">
+          <RaisedSurface class="p-5">
+            <div class="flex items-center gap-2">
+              <span class="flex h-8 w-8 items-center justify-center rounded-full bg-success text-sm font-bold text-white">✓</span>
+              <div>
+                <p class="text-sm font-bold">Quote sent — waiting for {{ quote.client_name || quote.customer_name }}</p>
+                <p v-if="sentAt" class="text-xs text-muted">Sent {{ timeAgo(sentAt) }}</p>
+              </div>
+            </div>
+            <p class="mt-3 text-xs text-ink-2">
+              The buyer is reviewing
+              <template v-if="sentTotal"> {{ formatKes(sentTotal)}}</template>. Acceptance,
+              payment prompt and artwork approval all continue on this same ticket.
+            </p>
+            <BaseButton class="mt-4" size="sm" to="/manager/jobs?f=awaiting_buyer" variant="dark">
+              Awaiting-buyer queue
+            </BaseButton>
+          </RaisedSurface>
+        </div>
+      </div>
+
+      <!-- ============ UNSENT: pricing workspace (screen 11) ============ -->
+      <div v-else class="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+        <div class="space-y-4">
+          <TicketActionPanel v-if="ticketCurrent" :ticket="ticketCurrent" />
+
+          <RaisedSurface class="p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="label-caps mb-0">Pricing workspace — Quote stage</p>
+              <BaseBadge tone="ink">MANAGER ONLY</BaseBadge>
+            </div>
+            <p class="mt-2 text-xs text-muted">
+              Internal shop pricing and markup stay on this manager view. The buyer
+              sees only the final price.
+            </p>
+
+            <div class="mt-4 grid gap-3 sm:grid-cols-2">
+              <InsetSurface class="p-4">
+                <p class="label-caps text-[10px]">Quantity</p>
+                <p class="mt-1 text-lg font-bold tabular-nums">{{ quantity ?? '—' }}</p>
+                <p class="mt-0.5 text-[10px] text-muted">From the buyer request</p>
+              </InsetSurface>
+              <InsetSurface class="p-4">
+                <p class="label-caps text-[10px]">Markup %</p>
+                <div class="mt-1 flex items-center gap-2">
+                  <BaseInput v-model.number="markupPercent" type="number" :min="0" :max="100" class="flex-1" />
+                  <span class="text-[10px] font-bold text-brand">updates price</span>
+                </div>
+                <p class="mt-0.5 text-[10px] text-muted">
+                  You earn {{ markupAmount != null ? formatKes(markupAmount) : '—' }}
+                </p>
+              </InsetSurface>
+            </div>
+
+            <p class="label-caps mt-5 mb-2 text-[10px]">Printer — shop rate cards</p>
+            <BaseEmptyState
+              v-if="!options.length"
+              title="No matches yet"
+              message="No active printer can price this spec yet."
+              compact
+            />
+            <ul v-else class="space-y-2">
+              <li v-for="option in options" :key="option.shopId">
+                <button
+                  type="button"
+                  class="w-full text-left"
+                  :disabled="!option.eligible"
+                  @click="selectedShopId = option.shopId"
+                >
+                  <span
+                    :class="[
+                      'block rounded-control p-3.5 transition',
+                      selectedShopId === option.shopId ? 'neu-inset-sm' : 'neu-raised-sm',
+                      option.eligible ? '' : 'opacity-50',
+                    ]"
+                  >
+                    <span class="flex items-center justify-between gap-2">
+                      <span class="text-sm font-bold">{{ option.shopName }}</span>
+                      <span class="flex items-center gap-2">
+                        <BaseBadge v-if="option.recommended" tone="brand">Recommended</BaseBadge>
+                        <span
+                          v-if="option.priceAvailable && option.productionCost != null"
+                          class="text-xs font-bold tabular-nums"
+                        >{{ formatKes(option.productionCost) }}</span>
+                      </span>
+                    </span>
+                    <span class="mt-1 block text-xs text-muted">
+                      {{ option.shopLocation || 'Nairobi' }}
+                      <template v-if="option.turnaroundLabel"> · {{ option.turnaroundLabel }}</template>
+                      <template v-if="!option.eligible"> · {{ option.ineligibleReason }}</template>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+
+            <div class="mt-4">
+              <BaseTextarea
+                v-model="note"
+                label="Note to buyer"
+                placeholder="e.g. Matt lamination included in this quote."
+                :rows="2"
+              />
+            </div>
+          </RaisedSurface>
+        </div>
+
+        <div class="space-y-4">
+          <RaisedSurface class="p-5">
+            <div class="flex items-center justify-between">
+              <p class="label-caps mb-0">Production breakdown</p>
+              <BaseBadge tone="brand">Real shop rate cards</BaseBadge>
+            </div>
+
+            <div v-if="loadingPreview" class="mt-4"><BaseSkeleton :lines="4" /></div>
+            <template v-else-if="financials">
+              <dl class="mt-4 space-y-2.5 text-xs">
+                <div class="flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                  <dt class="text-ink-2">Shop production</dt>
+                  <dd class="font-bold tabular-nums">{{ formatKes(financials.shop_total) }}</dd>
+                </div>
+                <div class="flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                  <dt class="text-ink-2">You earn — markup ({{ markupPercent }}%)</dt>
+                  <dd class="font-bold tabular-nums">{{ formatKes(financials.manager_markup) }}</dd>
+                </div>
+                <div class="flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                  <dt class="text-ink-2">Printy fee</dt>
+                  <dd class="font-bold tabular-nums">{{ formatKes(financials.printy_fee) }}</dd>
+                </div>
+                <div class="flex items-baseline justify-between gap-3 pt-1">
+                  <dt class="label-caps text-[10px]">Client pays — final buyer price</dt>
+                  <dd class="text-base font-bold text-brand">{{ formatKes(financials.client_total) }}</dd>
+                </div>
+              </dl>
+              <PriceBreakdown :financials="financials" reveal-internal class="mt-4" />
+            </template>
+            <p v-else class="mt-4 text-xs text-muted">
+              Select a shop with a price to see the itemised split.
+            </p>
+
+            <InsetSurface class="mt-4 p-3 text-[11px] text-ink-2">
+              The price is re-checked with the shop as you send — what you see here is
+              what the buyer gets. The split locks when the quote is sent.
+            </InsetSurface>
+
+            <BaseButton
+              class="mt-4"
+              variant="brand"
+              block
+              :loading="sending"
+              :disabled="!selectedShopId || !financials"
+              @click="prepareAndSend"
+            >
+              Prepare and send quote<template v-if="financials"> · {{ formatKes(financials.client_total) }}</template>
+            </BaseButton>
+          </RaisedSurface>
+        </div>
+      </div>
+    </template>
   </div>
 </template>

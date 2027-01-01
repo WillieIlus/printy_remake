@@ -9,6 +9,7 @@ import type {
   Message,
   NextAction,
   Paginated,
+  ProductionActivityState,
   PublicUser,
   Quote,
   Role,
@@ -40,6 +41,13 @@ type Raw = Record<string, unknown>
 
 function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : value == null ? fallback : String(value)
+}
+
+function mapActivityState(state: string): ProductionActivityState['state'] {
+  if (['done', 'complete', 'completed'].includes(state)) return 'done'
+  if (['current', 'active', 'in_progress'].includes(state)) return 'in_progress'
+  if (['queued', 'pending', 'upcoming', 'not_started'].includes(state)) return 'queued'
+  return 'pending'
 }
 
 function mapStageState(state: string): StageProgress['state'] {
@@ -193,14 +201,28 @@ export function normaliseTicket(raw: Raw): JobTicket {
       label: str(s.label) || str(s.key),
       state,
       percent: state === 'complete' ? 100 : state === 'in_progress' ? overallPercent : 0,
-      summary: null,
-      time_taken: seconds > 0 ? `${Math.max(1, Math.round(seconds / 60))} min` : null,
-      estimated_remaining: null,
-      started_at: str(s.entered_at) || null,
-      expected_completion: null,
-      current_activity: null,
-      next_activity: null,
-      activities: [],
+      summary: str(s.summary) || null,
+      time_taken: seconds > 0
+        ? `${Math.max(1, Math.round(seconds / 60))} min`
+        : str(s.time_taken) || null,
+      estimated_remaining: str(s.estimated_remaining)
+        || (Number(s.estimated_remaining_seconds ?? 0) > 0
+          ? `${Math.max(1, Math.round(Number(s.estimated_remaining_seconds) / 60))} min`
+          : null),
+      started_at: str(s.entered_at) || str(s.started_at) || null,
+      expected_completion: str(s.expected_completion) || null,
+      current_activity: str(s.current_activity) || null,
+      next_activity: str(s.next_activity) || null,
+      activities: Array.isArray(s.activities)
+        ? (s.activities as Raw[]).map((a) => ({
+            key: str(a.key) as ProductionActivityState['key'],
+            label: str(a.label) || str(a.key),
+            state: mapActivityState(str(a.state)),
+            started_at: str(a.started_at) || null,
+            completed_at: str(a.completed_at) || null,
+            note: str(a.note) || null,
+          }))
+        : [],
     }
   })
 

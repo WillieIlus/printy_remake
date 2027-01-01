@@ -4,6 +4,7 @@ import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseInput from '~/components/ui/BaseInput.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import JobTicketStageRail from '~/components/job-ticket/JobTicketStageRail.vue'
+import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import JobTicketHeader from '~/components/job-ticket/JobTicketHeader.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
 import type { JobTicket } from '~/types'
@@ -81,6 +82,8 @@ onMounted(() => {
           <BaseBadge tone="brand">Live tracking</BaseBadge>
           <div class="mt-4">
             <JobTicketStageRail :ticket="ticket" />
+
+      <TicketStagePanel :ticket="ticket" />
           </div>
         </RaisedSurface>
       </div>
