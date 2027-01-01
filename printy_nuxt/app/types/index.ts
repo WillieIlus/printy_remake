@@ -290,6 +290,8 @@ export interface JobTicket {
   } | null
   stages: StageProgress[]
   current_stage: CanonicalStage
+  /** Numeric QuoteRequest id when the ticket is still in the quote stage. */
+  quote_request_id?: number | null
   stage_percent: number
   responsible_party: string | null
   next_action: NextAction | null

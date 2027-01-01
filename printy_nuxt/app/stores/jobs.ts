@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { useAuthStore } from '~/stores/auth'
 import type {
   ArtworkWorkflow,
   CanonicalStage,
@@ -329,13 +330,86 @@ export const useJobsStore = defineStore('jobs', {
       try {
         const api = useApi()
         const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/')
-        this.items = (Array.isArray(data) ? data : data.results).map((j) =>
+        const rows = (Array.isArray(data) ? data : data.results).map((j) =>
           normaliseTicket(j as unknown as Raw),
         )
+        this.items = await this.mergeManagerQuotePipeline(rows)
       } catch (err) {
         this.error = (err as { message?: string }).message ?? 'Could not load Job Tickets.'
       } finally {
         this.loading = false
+      }
+    },
+
+    /**
+     * Managers see the QUOTE stage too: intake creates a QuoteRequest (not a
+     * ManagedJob), so a freshly submitted buyer ticket exists only in
+     * `/dashboard/partner/quotes/` until pricing is sent and accepted. Merge
+     * those rows in (deduped by reference; the ManagedJob row wins).
+     */
+    async mergeManagerQuotePipeline(rows: JobTicket[]): Promise<JobTicket[]> {
+      const auth = useAuthStore()
+      if (auth.activeRole !== 'manager') return rows
+      try {
+        const api = useApi()
+        const data = await api.get<{ results?: Raw[] } | Raw[]>('/dashboard/partner/quotes/', {
+          silent: true,
+        })
+        const quotes = ((Array.isArray(data) ? data : data.results) ?? []) as Raw[]
+        const seen = new Set(rows.map((t) => t.reference).filter(Boolean))
+        const quoteRows: JobTicket[] = []
+        for (const row of quotes) {
+          const flat = (row.client_request ?? row) as Raw
+          const attention = row.needs_attention === true || row.attention === true
+          const ticket = normaliseTicket({
+            id: row.id,
+            code: row.code,
+            quote_request_id: row.id,
+            reference: row.code,
+            title:
+              str(flat.product_type) ||
+              str(flat.title) ||
+              str(row.managed_job_title) ||
+              'Print request',
+            buyer: { first_name: str(row.customer_name), last_name: '' },
+            current_stage: 'quote',
+            stage_percent: row.has_response ? 40 : 10,
+            status: attention ? 'pending' : 'quote_pending',
+            next_action: attention
+              ? { actor: 'manager', key: 'prepare_quote', label: 'Prepare quotation' }
+              : { actor: 'buyer', key: 'none', label: 'Awaiting your quotation' },
+            created_at: str(row.created_at) || null,
+          } as unknown as Raw)
+          if (ticket.reference && seen.has(ticket.reference)) continue
+          if (ticket.reference) seen.add(ticket.reference)
+          quoteRows.push(ticket)
+        }
+        // Quote stage first (oldest work waiting on you), then production jobs.
+        return [...quoteRows, ...rows]
+      } catch {
+        return rows
+      }
+    },
+
+    /**
+     * Live refresh for the shared connection: re-pull the list without
+     * touching `loading` (no skeleton flash) and swap in the new rows.
+     */
+    async refreshSilent() {
+      try {
+        const api = useApi()
+        const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/', { silent: true })
+        const rows = (Array.isArray(data) ? data : data.results).map((j) =>
+          normaliseTicket(j as unknown as Raw),
+        )
+        const next = await this.mergeManagerQuotePipeline(rows)
+        const signature = next.map((t) => t.reference).join('|')
+        const current = this.items.map((t) => t.reference).join('|')
+        if (signature !== current || next.length !== this.items.length) {
+          this.items = next
+        }
+      } catch {
+        // Keep the last good list during transient failures (old-UI behaviour).
       }
     },
 
