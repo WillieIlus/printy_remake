@@ -9,8 +9,7 @@ definePageMeta({ layout: 'auth', public: true })
 
 const auth = useAuthStore()
 const form = reactive({
-  first_name: '',
-  last_name: '',
+  full_name: '',
   email: '',
   phone: '',
   company: '',
@@ -23,7 +22,7 @@ const submitting = computed(() => auth.loading)
 
 function validate(): boolean {
   const next: Record<string, string> = {}
-  if (!form.first_name.trim()) next.first_name = 'Enter your first name.'
+  if (!form.full_name.trim()) next.full_name = 'Enter your full name.'
   if (!form.email.trim()) next.email = 'Enter your email address.'
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) next.email = 'Enter a valid email address.'
   if (form.password.length < 10) next.password = 'Use at least 10 characters.'
@@ -37,8 +36,9 @@ async function submit() {
   if (!validate()) return
   const ok = await auth.register(
     {
-      first_name: form.first_name,
-      last_name: form.last_name,
+      first_name: form.full_name.trim().split(/\s+/)[0] ?? form.full_name.trim(),
+      last_name: form.full_name.trim().split(/\s+/).slice(1).join(' '),
+      name: form.full_name.trim(),
       email: form.email,
       phone: form.phone || null,
       company: form.company || null,
@@ -71,8 +71,7 @@ async function submit() {
 
     <form class="mt-6 space-y-4" novalidate @submit.prevent="submit">
       <div class="grid gap-4 sm:grid-cols-2">
-        <BaseInput v-model="form.first_name" label="First name" :error="errors.first_name" autocomplete="given-name" required />
-        <BaseInput v-model="form.last_name" label="Last name" :error="errors.last_name" autocomplete="family-name" />
+        <BaseInput v-model="form.full_name" label="Full name" placeholder="e.g. Amina Otieno" :error="errors.full_name" autocomplete="name" required />
       </div>
       <BaseInput v-model="form.email" label="Email address" type="email" placeholder="you@company.co.ke" :error="errors.email" autocomplete="email" required />
       <BaseInput v-model="form.phone" label="Phone number" type="tel" placeholder="+254 7xx xxx xxx" :error="errors.phone" autocomplete="tel" inputmode="tel" hint="Used for M-Pesa and delivery" />

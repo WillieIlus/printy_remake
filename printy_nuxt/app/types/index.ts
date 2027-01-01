@@ -65,6 +65,8 @@ export interface User {
   email: string
   first_name: string
   last_name: string
+  /** Legacy single-field name (accounts created before/without first/last). */
+  name?: string | null
   phone: string | null
   role: Role
   account_status: AccountStatus
