@@ -1,8 +1,15 @@
 <script setup lang="ts">
+import { useLive, onLiveChange } from '~/composables/useLive'
+import { useJobsStore } from '~/stores/jobs'
 import AppHeader from '~/components/shared/AppHeader.vue'
 import AppSidebar from '~/components/shared/AppSidebar.vue'
 import MobileNavigation from '~/components/shared/MobileNavigation.vue'
 import BaseToastHost from '~/components/ui/BaseToastHost.vue'
+const jobs = useJobsStore()
+const { connection: liveConnection } = useLive()
+onLiveChange(() => {
+  void jobs.refreshSilent()
+})
 </script>
 
 <template>

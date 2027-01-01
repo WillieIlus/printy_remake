@@ -15,6 +15,14 @@ import { useAuthStore } from '~/stores/auth'
 definePageMeta({ layout: 'app', role: 'manager' })
 
 const jobs = useJobsStore()
+
+/** Quote-stage tickets open the pricing page (they have no production job yet). */
+function ticketTo(ticket: { current_stage: string; reference: string }): string {
+  if (ticket.current_stage === 'quote' && ticket.reference) {
+    return `/manager/pricing/${ticket.reference}`
+  }
+  return `/manager/jobs/${ticket.reference}`
+}
 const auth = useAuthStore()
 const query = ref('')
 
@@ -77,7 +85,7 @@ onMounted(() => jobs.fetchList())
             v-for="ticket in filtered.slice(0, 6)"
             :key="ticket.id"
             :ticket="ticket"
-            :to="`/manager/jobs/${ticket.reference}`"
+            :to="ticketTo(ticket)"
           />
         </div>
       </RaisedSurface>
