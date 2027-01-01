@@ -33,7 +33,7 @@ const emit = defineEmits<{
 const id = props.label ? useId() : undefined
 
 const controlClass = computed(() => [
-  'neu-inset w-full px-3.5 py-2.5 text-base text-ink placeholder:text-muted-2',
+  'neu-inset w-full rounded-control px-3.5 py-2.5 text-base text-ink placeholder:text-muted-2',
   'focus:outline-none focus:ring-2 focus:ring-brand/40',
   'disabled:cursor-not-allowed disabled:opacity-60',
   props.error ? 'border-danger' : '',

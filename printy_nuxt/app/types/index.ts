@@ -73,6 +73,11 @@ export interface User {
   last_active: string | null
   avatar_url: string | null
   shop_name?: string | null
+  /* Referral loop (GET /auth/me/) — screen 08 "Share Printy with a friend". */
+  referral_code?: string | null
+  referral_signups?: number | null
+  referral_active?: number | null
+  referral_requests?: number | null
 }
 
 export interface PublicUser {

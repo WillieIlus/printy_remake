@@ -3,7 +3,7 @@
 </script>
 
 <template>
-  <footer class="border-t border-line bg-[#fffdfa]">
+  <footer class="border-t border-line bg-surface">
     <div class="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-5 py-6 text-xs text-muted sm:px-8">
       <p>
         <NuxtLink to="/" class="flex items-center">

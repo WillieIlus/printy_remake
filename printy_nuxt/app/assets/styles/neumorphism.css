@@ -52,29 +52,35 @@
 
 /* Raised surfaces (kept class names; live values). */
 .neu-raised {
-  background: linear-gradient(145deg, var(--neu-raised) 0%, var(--neu-raised-2) 100%);
+  /* One card tone — no gradient (the design's raised surfaces are flat). */
+  background: var(--card-stock);
   border: 1px solid var(--neu-rule);
+  border-radius: 16px;
   box-shadow: var(--neu-shadow-raised);
 }
 .neu-raised-sm {
   background: var(--card-stock);
   border: 1px solid var(--hairline);
+  border-radius: 12px;
   box-shadow: var(--shadow-paper);
 }
 .neu-raised-lg {
   background: var(--card-stock);
   border: 1px solid var(--hairline);
+  border-radius: 20px;
   box-shadow: var(--shadow-sheet);
 }
 
 /* Inset surfaces. */
 .neu-inset {
-  border: 1px solid transparent;
+  border: 1px solid var(--neu-rule);
   background: var(--neu-inset);
+  border-radius: 12px;
   box-shadow: var(--neu-shadow-inset);
 }
 .neu-inset-sm {
   background: var(--neu-inset);
+  border-radius: 10px;
   box-shadow: inset 2px 2px 5px rgb(186 176 160 / 0.30), inset -2px -2px 5px rgb(255 255 255 / 0.9);
 }
 
@@ -82,6 +88,7 @@
 .neu-btn {
   background: var(--card-stock);
   border: 1px solid var(--hairline);
+  border-radius: 12px;
   box-shadow: var(--shadow-raised);
   transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, color 160ms ease, background-color 160ms ease;
 }
@@ -139,6 +146,7 @@
 /* Dark rail variant for the workspace shell (live .neu-surface--dark). */
 .neu-dark {
   background: var(--neu-dark-surface);
+  border-radius: 16px;
   color: #f6f4ee;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 14px 30px -18px rgb(23 25 29 / 0.65);
 }

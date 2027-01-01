@@ -2,6 +2,7 @@
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseInput from '~/components/ui/BaseInput.vue'
 import BaseCheckbox from '~/components/ui/BaseCheckbox.vue'
+import InsetSurface from '~/components/ui/InsetSurface.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 
 definePageMeta({ layout: 'auth', public: true })
@@ -50,11 +51,14 @@ async function submit() {
 </script>
 
 <template>
-  <div>
-    <p class="eyebrow">Client account</p>
-    <h1 class="mt-1 text-2xl font-bold tracking-tight">Create your buyer account</h1>
-    <p class="mt-1.5 text-sm text-muted">
-      One account for every print request, quote and Job Ticket.
+  <div class="mx-auto max-w-3xl">
+    <NuxtLink to="/auth/role-selection" class="text-xs font-semibold text-muted hover:text-brand">
+      ← Back to role selection
+    </NuxtLink>
+    <p class="kicker mt-3">Sign up · Buyer</p>
+    <h1 class="page-title mt-2">Create your buyer account</h1>
+    <p class="page-subtitle">
+      Order printing with one Job Ticket per order — from quotation to delivery.
     </p>
 
     <BaseErrorState
@@ -82,8 +86,27 @@ async function submit() {
     </form>
 
     <p class="mt-6 text-center text-sm text-muted">
-      Already registered?
+      Already have an account?
       <NuxtLink to="/auth/sign-in" class="font-bold text-brand hover:underline">Sign in</NuxtLink>
+      to continue to your Job Tickets.
     </p>
+
+    <InsetSurface class="mt-6 p-5">
+      <p class="mini-label">After registration</p>
+      <p class="mt-1 font-bold text-ink">Your account is ready</p>
+      <p class="mt-2 text-sm leading-6 text-ink-2">
+        Start a print request and receive a quotation from a print manager. Your
+        Job Ticket is created the moment you submit — quote, payment, artwork,
+        production and delivery stay on it.
+      </p>
+      <ul class="mt-3 flex flex-wrap gap-2">
+        <li class="rounded-full border border-line bg-surface px-3 py-1 text-[11px] font-semibold text-ink-2">Start printing</li>
+        <li class="rounded-full border border-line bg-surface px-3 py-1 text-[11px] font-semibold text-ink-2">Go to overview</li>
+      </ul>
+      <p class="mt-3 text-xs leading-5 text-muted">
+        No manager or printer verification steps for buyers. Order right away —
+        your manager is verified by Printy.
+      </p>
+    </InsetSurface>
   </div>
 </template>

@@ -37,7 +37,7 @@ defineExpose({ open, close })
       <div
         v-if="open"
         :class="[
-          'neu-raised absolute z-40 mt-2 overflow-hidden p-1.5',
+          'neu-raised absolute z-40 mt-2 overflow-hidden rounded-control p-1.5',
           width,
           align === 'right' ? 'right-0' : 'left-0',
         ]"

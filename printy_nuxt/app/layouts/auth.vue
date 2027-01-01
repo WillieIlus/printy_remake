@@ -13,26 +13,23 @@
         </div>
         <p class="kicker">Managed printing in Kenya</p>
         <h1 class="mt-4 max-w-md text-3xl font-semibold leading-tight tracking-[-.03em]">
-          Where's my job? Never call again.
+          One Job Ticket from request to handover.
         </h1>
         <p class="mt-4 max-w-md text-sm text-surface/70">
-          Get a clear quotation, work with a dedicated print manager and follow your
-          order from requirements to handover. Printy holds your payment in custody
-          and releases payouts only after the job is completed, or a dispute is decided.
+          Your quote, payment, artwork, production and delivery — connected, with one
+          reference and one conversation.
         </p>
-        <ol class="mt-8 flex flex-wrap gap-2">
+        <ol class="mt-8 flex flex-wrap gap-2" aria-label="The five stages">
           <li
             v-for="stage in ['Quote', 'Payment', 'Artwork', 'Production', 'Delivery']"
             :key="stage"
-            class="rounded-full border border-surface/20 px-3 py-1 text-xs font-semibold"
+            class="rounded-full border border-surface/20 bg-white/5 px-3 py-1 text-xs font-semibold"
           >
             {{ stage }}
           </li>
         </ol>
       </div>
-      <p class="text-xs text-surface/50">
-        Printy holds payment in custody until you confirm receipt.
-      </p>
+      <p class="text-xs text-surface/50">Track your entire print job in one place.</p>
     </aside>
 
     <main class="flex items-center justify-center px-4 py-10 sm:px-8">

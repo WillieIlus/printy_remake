@@ -20,7 +20,7 @@ const track = computed(() => [
 ])
 
 const thumb = computed(() => [
-  'absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white shadow transition-all',
+  'absolute top-0.5 h-4.5 w-4.5 rounded-full bg-surface shadow transition-all',
   props.modelValue ? 'left-[22px]' : 'left-0.5',
 ])
 </script>

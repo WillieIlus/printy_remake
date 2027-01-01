@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { Share2 } from 'lucide-vue-next'
 import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 import InsetSurface from '~/components/ui/InsetSurface.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
@@ -17,6 +18,36 @@ definePageMeta({ layout: 'app' })
 
 const auth = useAuthStore()
 const toast = useToastStore()
+
+/* Referral loop (screen 08): code + counts come from GET /auth/me; no rewards are promised. */
+const referralCode = computed(() => auth.currentUser?.referral_code ?? '')
+const referralLink = computed(() => {
+  if (!referralCode.value) return ''
+  // /settings is client-rendered (ssr:false route rule), so window is safe;
+  // the guard keeps SSR prerender of the shell harmless.
+  const origin = import.meta.client ? window.location.origin : 'https://printy.ke'
+  return `${origin}/share/${referralCode.value}`
+})
+const referralStats = computed(() => [
+  { label: 'Job Tickets via your link', value: auth.currentUser?.referral_requests ?? 0 },
+  { label: 'Friends joined', value: auth.currentUser?.referral_signups ?? 0 },
+  { label: 'Joined and created a ticket', value: auth.currentUser?.referral_active ?? 0 },
+])
+function shareOnWhatsApp() {
+  const text = encodeURIComponent(
+    `Print your job on Printy — I manage it from quote to delivery: ${referralLink.value}`,
+  )
+  window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener')
+}
+async function copyLink() {
+  if (!referralLink.value) return
+  try {
+    await navigator.clipboard.writeText(referralLink.value)
+    toast.success('Link copied', 'Send it to a friend on WhatsApp.')
+  } catch {
+    toast.error('Could not copy', 'Select the link text and copy it manually.')
+  }
+}
 
 const profile = reactive({
   first_name: auth.currentUser?.first_name ?? '',
@@ -153,6 +184,28 @@ const activeRole = computed({
         <div class="mt-4 flex justify-end">
           <BaseButton :loading="savingPassword" @click="changePassword">Update password</BaseButton>
         </div>
+      </RaisedSurface>
+
+      <RaisedSurface v-if="referralCode" class="p-5">
+        <div class="flex items-center justify-between gap-3">
+          <p class="label-caps mb-0">Share Printy with a friend</p>
+          <Share2 :size="18" class="text-brand" />
+        </div>
+        <p class="mt-2 text-xs leading-5 text-muted">
+          Send your link on WhatsApp. Friends who create a Job Ticket or sign up
+          through it are linked to you. We do not promise rewards.
+        </p>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <code class="neu-inset-sm min-w-0 flex-1 truncate px-3 py-2 text-xs text-ink-2">{{ referralLink }}</code>
+          <BaseButton size="sm" @click="copyLink">Copy</BaseButton>
+          <BaseButton size="sm" variant="brand" @click="shareOnWhatsApp">Share on WhatsApp</BaseButton>
+        </div>
+        <dl class="mt-4 grid grid-cols-3 gap-3">
+          <div v-for="stat in referralStats" :key="stat.label">
+            <dt class="mini-label">{{ stat.label }}</dt>
+            <dd class="mt-1 tabular-nums text-xl font-bold text-ink">{{ stat.value }}</dd>
+          </div>
+        </dl>
       </RaisedSurface>
 
       <RaisedSurface class="p-5">
