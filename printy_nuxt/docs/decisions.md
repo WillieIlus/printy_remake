@@ -163,3 +163,37 @@ reversed in this file.
     and `components: [{ path: '~/components', pathPrefix: false }]` (the live
     app's setting) removes the mismatch class entirely. Component basenames
     are unique, verified before switching.
+
+24. **The updated design SVG governs structure; the live palette, icons and hero remain.**
+    The refreshed `printy-neumorphic.svg` (2026-12-31) re-frames the product as
+    five stages of one ticket and specifies the calculator concretely: product
+    cards with photographs (extracted from the SVG into `public/products/`,
+    six unique JPEGs), every option group as chips/cards (no dropdowns),
+    quantity presets with custom input, per-tier turnaround cards, verified
+    manager cards with the orange "Recommended" corner tab, a sticky
+    server-priced estimate panel, and "What happens next" steps. The landing
+    keeps the live hero (user-pinned verbatim) and follows the design below
+    it: two honest counters (Job Tickets completed / Approved print shops,
+    hidden at zero) and the "Five stages. One Job Ticket." explainer with the
+    sample ticket (stage rail, stage detail, activities, conversation preview).
+    The design's cream/terracotta values are mapped onto the live tokens
+    (#BD5735→#D64225, #EAE8E1→#F4F0E8, #DDD8C9→#E4DED5, #F3D9C6→#F4D9CE).
+
+25. **The calculator talks the canonical printy_api contract.**
+    Functionality audit against the backend found the old page calling a
+    fabricated contract: friendly field names the
+    `CalculatorConfigPreviewSerializer` would reject, `/intake/recommended-managers/`
+    (auth-only) for anonymous visitors, an intake payload whose spec fields
+    would be silently dropped (`calculator_inputs_snapshot` missing entirely —
+    submit could only fail), and a post-submit artwork route guests cannot
+    reach. The rebuilt page sends the canonical spec (`product_type`,
+    `finished_size`, `requested_paper_category`, `requested_gsm`, `color_mode`,
+    `print_sides`, `lamination`, `corner_rounding`, `speed_tier`) to
+    `POST /calculator/public-preview/` and `POST /public/recommended-managers/`
+    (AllowAny), uploads artwork to `POST /calculator/artwork-upload/`
+    (AllowAny, session-key scoped) and submits
+    `calculator_inputs_snapshot` + `pricing_snapshot` + `request_details_snapshot`
+    + `selected_manager_public_id`/`manager_selection_mode` + `artwork_token`
+    to `/intake/submit/`. Guests hitting the auth wall at submit are routed to
+    sign-in with a toast; nothing is invented — an unpriceable spec shows the
+    server's `message`/`missing_fields` honestly.

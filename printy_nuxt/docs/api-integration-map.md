@@ -47,7 +47,7 @@ Every backend endpoint this app calls, verified against
 | --- | --- | --- |
 | `GET /workflow/quote-requests/` · `GET /workflow/quote-requests/<id>/` | manager work queue, pricing | `QuoteRequestReadSerializer` shape |
 | `POST /intake/submit/` | buyer quote request | `{ title, selected_manager_public_id, manager_selection_mode, calculator_inputs_snapshot, request_details_snapshot }` → `{ intake_id, intake_reference, manager_name, already_submitted? }` |
-| `GET /intake/recommended-managers/` | quote request manager picker | |
+| `GET /intake/recommended-managers/` | quote request manager picker | requires auth; the public calculator uses `POST /public/recommended-managers/` instead |
 | `POST /partner/production-matches/` | manager pricing | body = calculator inputs → `{ results: PartnerProductionMatchResult[], pricing_snapshot }` |
 | `POST /pricing/quote-financials/preview/` | manager pricing | `{ production_cost, manager_markup }` → frozen split incl. `printy_fee`, `client_total`, payouts |
 | `POST /manager-quotes/` | manager send-quote | `{ shop, markup_pct, client_name, client_phone?, client_email?, send_now, pricing_snapshot? }` → record + `token`/`link`/`share_message` on first send |
@@ -94,7 +94,9 @@ Every backend endpoint this app calls, verified against
 | Endpoint | Used by | Notes |
 | --- | --- | --- |
 | `GET /track/<code>/` | `/track` | public tracking of a ticket |
-| `GET /calculator/public-preview/` | `/calculator` | anonymous price estimate |
+| `POST /calculator/public-preview/` | `/calculator` | spec = `CalculatorConfigPreviewSerializer` (`workflow_serializers.py:335`): `product_type` (business_card/flyer/label_sticker/letterhead/booklet/large_format), `quantity`, `finished_size` (90x55mm/A5/A4…), `requested_paper_category` (PaperCategory slug), `requested_gsm`, `color_mode` COLOR\|BW, `print_sides` SIMPLEX\|DUPLEX, `lamination` none\|gloss-lamination\|matt-lamination, `corner_rounding`, `speed_tier` standard\|faster\|fastest → `{can_calculate, estimate_min, estimate_max, display_price_text, source_label, confidence_label, speed_options[{key,label,total,turnaround_hours}], pricing_breakdown, missing_fields, warnings, message}` |
+| `POST /public/recommended-managers/` | `/calculator` manager cards | AllowAny, same spec payload → `{tiers:{standard\|faster\|fastest:{key,label,not_offered,turnaround_hours,managers:[…]}}, meta}`; manager payload: `public_id, display_name, photo_url, verified, online, availability{label}, ready_label, price{total,per_piece,currency}, completed_jobs, recommended` (`manager_recommendation.py`, first per tier `recommended:true`) |
+| `POST /calculator/artwork-upload/` | `/calculator` artwork | AllowAny multipart `{session_key, file}` (≤50 MB) → `{artwork_token, filename, size, expires_at, preview_url}`; token goes into intake submit |
 | `POST /contact/` | contact form | |
 
 ## Admin
