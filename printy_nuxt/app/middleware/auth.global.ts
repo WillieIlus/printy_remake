@@ -1,4 +1,5 @@
 import type { Role } from '~/types'
+import { legacyRoute } from '~/utils/legacyRoutes'
 
 const PROTECTED: Array<{ prefix: string; roles: Role[] }> = [
   { prefix: '/buyer', roles: ['buyer', 'admin'] },
@@ -22,6 +23,13 @@ const ROLE_HOME: Partial<Record<Role, string>> = {
  * role cannot use and sends them to the right workspace after sign-in.
  */
 export default defineNuxtRouteMiddleware(async (to) => {
+  // Normalise backend/legacy /app/*, /track/<code> and renamed top-level URLs
+  // onto current routes before the session and role guards evaluate them.
+  const legacyTarget = legacyRoute(to.fullPath)
+  if (legacyTarget) {
+    return navigateTo(legacyTarget, { replace: true })
+  }
+
   const auth = useAuthStore()
 
   if (!auth.bootstrapped) {

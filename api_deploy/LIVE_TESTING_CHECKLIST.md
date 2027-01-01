@@ -3,9 +3,11 @@
 Target topology (matches the defaults in `config/settings.py` and the frontend
 spec in `printy_remake/deploy/digitalocean-app.yaml`):
 
-- Frontend: static site on DigitalOcean App Platform (`printy-ui`), domain
+- Frontend: static site on DigitalOcean App Platform (`printy-remake`,
+  app id `c8d0ede3-1496-473f-bb55-cbd090f9b742`), domain
   `printy.ke` / `www.printy.ke`, built from `WillieIlus/printy_remake` `main`
-  with `NUXT_PUBLIC_API_BASE=https://api.printy.ke/api` (BUILD_TIME).
+  with source dir `printy_nuxt` and
+  `NUXT_PUBLIC_API_BASE=https://api.printy.ke/api` (BUILD_TIME).
 - Backend: this repo on a droplet, `https://api.printy.ke`, gunicorn (threaded,
   SSE-safe) behind nginx, PostgreSQL + Redis on the same host.
 
@@ -133,12 +135,15 @@ python manage.py createsuperuser        # for https://api.printy.ke/admin/
 
 ## 8. Frontend (DigitalOcean App Platform)
 
-Apply/update the `printy-ui` App Spec from
-`printy_remake/deploy/digitalocean-app.yaml`: GitHub repo
-`WillieIlus/printy_remake`, branch `main`, static site, build
-`yarn install --frozen-lockfile && yarn build`, output `.output/public`,
+Apply/update the `printy-remake` App Spec from
+`printy_remake/printy_nuxt/deploy/digitalocean-app.yaml` (or run
+`bash printy_nuxt/deploy/deploy-do.sh`): GitHub repo
+`WillieIlus/printy_remake`, branch `main`, static site, source dir
+`printy_nuxt`, build `yarn install --frozen-lockfile && yarn build`, output
+`.output/public`, catchall `200.html`,
 `NUXT_PUBLIC_API_BASE=https://api.printy.ke/api` (BUILD_TIME),
-domains `printy.ke` + `www.printy.ke`. DO rebuilds on every push.
+domains `printy.ke` + `www.printy.ke`. DO rebuilds on every push once the
+GitHub source is connected and the spec is applied.
 
 > The UI must be built from a commit that includes the CSRF-cookie fix
 > (`useApi` now reads `__Secure-printy-csrf`) — otherwise every browser POST
