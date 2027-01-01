@@ -7,7 +7,7 @@ import type { ApiError } from '~/types'
  *
  * - Cookie-based JWT (access + refresh in httpOnly cookies), matching
  *   `accounts/views.py` (`CookieTokenObtainPairView`, `CookieTokenRefreshView`).
- * - CSRF token read from the `csrftoken` cookie and sent as `X-CSRFToken`.
+ * - CSRF token read from the auth cookie and sent as `X-CSRFToken`.
  * - Active-role header so the backend can resolve the tenancy context.
  * - One transparent refresh on 401, then a single retry.
  * - Normalised `ApiError` for consistent UI error states.
@@ -35,6 +35,12 @@ function resolveBase(): string {
 
 function csrfToken(): string {
   if (import.meta.server) return ''
+  // The backend issues its CSRF proof as `__Secure-printy-csrf`
+  // (accounts/auth_cookies.py `AUTH_COOKIE_CSRF_NAME`, Domain=.printy.ke so the
+  // static site can read it). `csrftoken` stays a fallback for plain Django
+  // deployments / local proxies.
+  const secure = /(?:^|;\s*)__Secure-printy-csrf=([^;]+)/.exec(document.cookie)
+  if (secure?.[1]) return decodeURIComponent(secure[1])
   const match = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie)
   const value = match?.[1]
   return value ? decodeURIComponent(value) : ''
