@@ -130,6 +130,15 @@ function specPayload() {
     lamination: form.lamination === 'none' ? null : form.lamination,
     corner_rounding: form.corners,
     speed_tier: form.speed_tier,
+    // Product-specific required fields (defaults from the backend's calculator
+    // config). Without them sticker/booklet specs answer "add more details"
+    // instead of pricing. The manager confirms the real spec in the Job Ticket.
+    ...(form.product === 'label_sticker'
+      ? { shape: 'rectangle', cut_type: 'kiss_cut' }
+      : {}),
+    ...(form.product === 'booklet'
+      ? { total_pages: 16, binding_type: 'saddle_stitch' }
+      : {}),
   }
 }
 

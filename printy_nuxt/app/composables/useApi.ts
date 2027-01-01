@@ -88,7 +88,11 @@ export function useApi() {
     body?: Record<string, unknown>,
     fallback?: string,
   ): ApiError {
+    // The backend's normalised error envelope is
+    // { code, message, reason, field_errors, suggestions } (common.views), while
+    // plain DRF errors carry { detail }. Accept both vocabularies.
     const detail =
+      (body?.message as string | undefined) ??
       (body?.detail as string | undefined) ??
       (body?.error as string | undefined) ??
       fallback ??
