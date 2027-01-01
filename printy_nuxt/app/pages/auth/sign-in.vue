@@ -8,18 +8,43 @@ definePageMeta({ layout: 'auth', public: true })
 const auth = useAuthStore()
 const route = useRoute()
 
+type Method = 'email' | 'phone'
+const method = ref<Method>('email')
 const email = ref('')
+const phone = ref('')
 const password = ref('')
 const errors = ref<Record<string, string>>({})
 const submitting = computed(() => auth.loading)
 
+function switchMethod(next: Method) {
+  if (method.value === next) return
+  method.value = next
+  errors.value = {}
+  auth.error = null
+}
+
 async function submit() {
   errors.value = {}
-  if (!email.value.trim()) errors.value.email = 'Enter your email address.'
+  const identifier = (method.value === 'email' ? email.value : phone.value).trim()
+
+  if (method.value === 'email') {
+    if (!identifier) {
+      errors.value.identifier = 'Enter your email address.'
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+      errors.value.identifier = 'Enter a valid email address.'
+    }
+  } else {
+    // The backend normalises Kenyan formats (07xx / 01xx / 2547…); only guard
+    // against an obviously short value here.
+    const digits = identifier.replace(/\D/g, '')
+    if (!identifier) errors.value.identifier = 'Enter your phone number.'
+    else if (digits.length < 9) errors.value.identifier = 'Enter a valid phone number.'
+  }
+
   if (!password.value) errors.value.password = 'Enter your password.'
   if (Object.keys(errors.value).length) return
 
-  const ok = await auth.signIn(email.value.trim(), password.value)
+  const ok = await auth.signIn(identifier, password.value, method.value)
   if (ok) {
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
     await navigateTo(redirect || `/${auth.activeRole || 'buyer'}`)
@@ -41,14 +66,53 @@ async function submit() {
     />
 
     <form class="mt-6 space-y-4" novalidate @submit.prevent="submit">
+      <div
+        class="grid grid-cols-2 gap-1 rounded-full border border-line bg-surface p-1"
+        role="tablist"
+        aria-label="Sign in with email or phone"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="method === 'email'"
+          class="rounded-full px-3 py-2 text-xs font-bold transition"
+          :class="method === 'email' ? 'bg-ink text-white' : 'text-muted hover:text-ink'"
+          @click="switchMethod('email')"
+        >
+          Email
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="method === 'phone'"
+          class="rounded-full px-3 py-2 text-xs font-bold transition"
+          :class="method === 'phone' ? 'bg-ink text-white' : 'text-muted hover:text-ink'"
+          @click="switchMethod('phone')"
+        >
+          Phone
+        </button>
+      </div>
+
       <BaseInput
+        v-if="method === 'email'"
         v-model="email"
         label="Email address"
         type="email"
         placeholder="you@company.co.ke"
         autocomplete="email"
         inputmode="email"
-        :error="errors.email"
+        :error="errors.identifier"
+        required
+      />
+      <BaseInput
+        v-else
+        v-model="phone"
+        label="Phone number"
+        type="tel"
+        placeholder="0712 345 678"
+        autocomplete="tel"
+        inputmode="tel"
+        :error="errors.identifier"
         required
       />
       <div>
