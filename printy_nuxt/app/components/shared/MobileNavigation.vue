@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { navForRole } from '~/utils/navigation'
+import BaseDrawer from '~/components/ui/BaseDrawer.vue'
+import AppIcon from '~/components/ui/AppIcon.vue'
 
 const auth = useAuthStore()
 const route = useRoute()

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import BaseLoader from '~/components/ui/BaseLoader.vue'
+
 const props = withDefaults(
   defineProps<{
     modelValue?: string

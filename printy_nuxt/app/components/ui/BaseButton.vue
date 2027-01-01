@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import BaseLoader from './BaseLoader.vue'
 
 const props = withDefaults(
   defineProps<{

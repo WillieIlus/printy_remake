@@ -4,6 +4,7 @@ import type { CanonicalStage, JobTicket, StageProgress } from '~/types'
 import { STAGE_INDEX, STAGE_LABELS } from '~/utils/stages'
 import StageActivityList from './StageActivityList.vue'
 import BaseProgress from '~/components/ui/BaseProgress.vue'
+import StatusBadge from '~/components/shared/StatusBadge.vue'
 
 const props = defineProps<{ ticket: JobTicket }>()
 

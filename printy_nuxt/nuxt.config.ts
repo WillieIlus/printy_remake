@@ -21,6 +21,11 @@ export default defineNuxtConfig({
 
   modules: ['@pinia/nuxt'],
 
+  // Register components by filename only (like the live printy.ke app), so a
+  // template reference always resolves; every component is also imported
+  // explicitly where it is used.
+  components: [{ path: '~/components', pathPrefix: false }],
+
   // The dev server may be proxied through a preview host, so accept any
   // Host header in development only. Production serves are configured by the
   // deployment's own reverse proxy.

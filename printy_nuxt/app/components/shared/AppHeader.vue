@@ -3,6 +3,7 @@ import { useAuthStore } from '~/stores/auth'
 import { useToastStore } from '~/stores/toast'
 import BaseAvatar from '~/components/ui/BaseAvatar.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseDrawer from '~/components/ui/BaseDrawer.vue'
 
 const auth = useAuthStore()
 const toasts = useToastStore()

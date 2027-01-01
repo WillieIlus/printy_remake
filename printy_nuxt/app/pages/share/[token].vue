@@ -3,6 +3,7 @@ import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
+import BaseLoader from '~/components/ui/BaseLoader.vue'
 import PriceBreakdown from '~/components/shared/PriceBreakdown.vue'
 import { formatKes } from '~/utils/format'
 

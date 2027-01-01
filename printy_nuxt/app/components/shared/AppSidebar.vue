@@ -2,6 +2,7 @@
 import { useAuthStore } from '~/stores/auth'
 import { navForRole, roleLabel } from '~/utils/navigation'
 import BaseAvatar from '~/components/ui/BaseAvatar.vue'
+import AppIcon from '~/components/ui/AppIcon.vue'
 import { useNotificationStore } from '~/stores/notifications'
 
 const auth = useAuthStore()

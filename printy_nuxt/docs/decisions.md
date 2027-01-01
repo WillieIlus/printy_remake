@@ -154,3 +154,12 @@ reversed in this file.
     only schedules in the browser (`import.meta.client` guard). The sidebar's
     hard-coded fake `Messages: 10` badge was removed in the same pass —
     badges come from real notification counts only.
+
+23. **Components resolve by filename; every usage is also imported.**
+    Nuxt's default `pathPrefix: true` registers `components/ui/BaseLoader.vue`
+    as `UiBaseLoader`, so template-only references like `<BaseLoader>` inside
+    `BaseButton` silently failed to resolve (dev warning; blank render on
+    client-only pages). Fixed both ways: the eight missing imports were added,
+    and `components: [{ path: '~/components', pathPrefix: false }]` (the live
+    app's setting) removes the mismatch class entirely. Component basenames
+    are unique, verified before switching.
