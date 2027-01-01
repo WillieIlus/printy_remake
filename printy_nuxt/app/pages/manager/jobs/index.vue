@@ -28,7 +28,7 @@ const page = ref(1)
 const perPage = 12
 
 // Dashboard summary cards deep-link here with ?f=<filter>.
-const FILTER_VALUES = ['all', 'open', 'action', 'quote', 'production', 'delivery', 'completed']
+const FILTER_VALUES = ['all', 'open', 'action', 'awaiting_buyer', 'awaiting_printer', 'quote', 'production', 'delivery', 'completed']
 function filterFromRoute(): string {
   const raw = String(route.query.f ?? '')
   if (raw === 'open') return 'all' // "Open Job Tickets" card shows everything open
@@ -43,9 +43,12 @@ watch(
   },
 )
 
+// Chip labels per the design (screen 10).
 const filters = [
   { value: 'all', label: 'All' },
-  { value: 'action', label: 'Needs me' },
+  { value: 'action', label: 'Needs my action' },
+  { value: 'awaiting_buyer', label: 'Awaiting buyer' },
+  { value: 'awaiting_printer', label: 'Awaiting printer' },
   { value: 'quote', label: 'In quote' },
   { value: 'production', label: 'In production' },
   { value: 'delivery', label: 'Delivery' },
@@ -55,7 +58,9 @@ const filters = [
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
   return jobs.items.filter((t) => {
-    if (filter.value === 'action' && !(t.next_action?.actor === 'manager' && t.next_action.key !== 'none')) return false
+    if (filter.value === 'action' && !(t.next_action?.actor === 'manager' && t.next_action.key !== 'none' && !t.next_action.disabled)) return false
+    if (filter.value === 'awaiting_buyer' && !(t.next_action && t.next_action.actor === 'buyer' && t.next_action.key !== 'none')) return false
+    if (filter.value === 'awaiting_printer' && !(t.next_action && t.next_action.actor === 'printer' && t.next_action.key !== 'none')) return false
     if (filter.value === 'quote' && t.current_stage !== 'quote') return false
     if (filter.value === 'production' && t.current_stage !== 'production') return false
     if (filter.value === 'delivery' && t.current_stage !== 'delivery') return false
