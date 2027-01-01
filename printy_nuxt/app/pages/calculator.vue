@@ -277,13 +277,26 @@ onMounted(fetchSpecData)
 
 /* ---------------- Estimate panel ---------------- */
 
+/* Selected tier's estimate: the standard range re-scaled by the backend's own
+   tier multiplier (speed_options totals), so the headline follows the tier the
+   buyer picks — never a browser-invented price. */
+const tierEstimate = computed(() => {
+  const data = preview.value
+  if (!data) return null
+  const scaled = tierScaledEstimate(data.estimate_min, data.estimate_max, data.speed_options, form.speed_tier)
+  if (!scaled) return null
+  const text =
+    scaled.multiplier !== 1
+      ? `From ${formatKes(scaled.min)} to ${formatKes(scaled.max)}`
+      : (data.display_price_text ?? `From ${formatKes(scaled.min)} to ${formatKes(scaled.max)}`)
+  return { ...scaled, text }
+})
+
 const estimatePrice = computed(() => {
   const data = preview.value
   if (!data) return null
+  if (tierEstimate.value) return tierEstimate.value.text
   if (data.display_price_text) return data.display_price_text
-  if (data.estimate_min != null && data.estimate_max != null) {
-    return `${formatKes(Number(data.estimate_min))} – ${formatKes(Number(data.estimate_max))}`
-  }
   return null
 })
 
@@ -297,6 +310,10 @@ const estimateNote = computed(() => {
         ? `Add ${data.missing_fields.join(', ').replace(/_/g, ' ')} to see a price.`
         : 'Add more spec details to see a price.')
     )
+  }
+  const tierLabel = data.speed_options?.find((option) => option.key === form.speed_tier)?.label
+  if (tierLabel && tierLabel !== 'Standard' && data.source_label) {
+    return `${data.source_label} · ${tierLabel} turnaround`
   }
   return data.source_label ?? null
 })
@@ -371,9 +388,9 @@ async function submit() {
       calculator_inputs_snapshot: specPayload(),
       pricing_snapshot: preview.value
         ? {
-            estimate_min: preview.value.estimate_min,
-            estimate_max: preview.value.estimate_max,
-            display_price_text: preview.value.display_price_text,
+            estimate_min: tierEstimate.value?.min ?? preview.value.estimate_min,
+            estimate_max: tierEstimate.value?.max ?? preview.value.estimate_max,
+            display_price_text: tierEstimate.value?.text ?? preview.value.display_price_text,
             source_label: preview.value.source_label,
             confidence_label: preview.value.confidence_label,
             speed_tier: form.speed_tier,
