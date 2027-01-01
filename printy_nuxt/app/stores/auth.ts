@@ -10,6 +10,45 @@ interface AuthState {
 }
 
 /**
+ * Pull a human-readable message out of the API client's thrown error.
+ *
+ * The Django error handler returns an envelope like
+ * `{ code, message, field_errors }`; DRF validation errors may instead use
+ * `detail` (string, array or object). `ofetch` exposes the parsed body on
+ * `err.data`, while `err.message` is only the generic `[POST] … 400` line.
+ */
+export function authErrorMessage(err: unknown, fallback: string): string {
+  const e = err as {
+    data?: {
+      message?: unknown
+      detail?: unknown
+      non_field_errors?: unknown
+    }
+    message?: string
+  } | null | undefined
+
+  const detail = e?.data?.message ?? e?.data?.detail ?? e?.data?.non_field_errors
+
+  if (typeof detail === 'string' && detail.trim()) return detail
+
+  if (Array.isArray(detail) && detail.length) {
+    return detail
+      .map((d) => (typeof d === 'string' ? d : ((d as { message?: string })?.message ?? '')))
+      .filter(Boolean)
+      .join(' ')
+  }
+
+  if (detail && typeof detail === 'object') {
+    const first = Object.values(detail as Record<string, unknown>)
+      .flat()
+      .find((v): v is string => typeof v === 'string' && !!v.trim())
+    if (first) return first
+  }
+
+  return e?.message || fallback
+}
+
+/**
  * Authentication store. The backend holds the JWT in httpOnly cookies, so this
  * store keeps only the *identity* and the derived role — never a token.
  */
@@ -68,16 +107,30 @@ export const useAuthStore = defineStore('auth', {
       }
     },
 
-    async signIn(email: string, password: string) {
+    async signIn(
+      identifier: string,
+      password: string,
+      method: 'email' | 'phone' = 'email',
+    ) {
       this.loading = true
       this.error = null
       try {
         const api = useApi()
-        await api.post('/auth/login/', { email, password })
+        // The backend accepts either { email, password } or { phone, password }
+        // (verified phone numbers). Sending the identifier under the wrong key
+        // makes an email-only lookup miss phone-first accounts.
+        const payload =
+          method === 'phone'
+            ? { phone: identifier, password }
+            : { email: identifier, password }
+        await api.post('/auth/login/', payload)
         await this.fetchSession()
         return true
       } catch (err) {
-        this.error = (err as { message?: string }).message ?? 'Sign in failed.'
+        this.error = authErrorMessage(
+          err,
+          'Sign in failed. Check your details and try again.',
+        )
         return false
       } finally {
         this.loading = false
