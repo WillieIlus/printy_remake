@@ -10,6 +10,7 @@ import JobTicketCard from '~/components/job-ticket/JobTicketCard.vue'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
 import SearchBar from '~/components/shared/SearchBar.vue'
 import { useJobsStore } from '~/stores/jobs'
+import { formatDuration } from '~/utils/format'
 import { useAuthStore } from '~/stores/auth'
 
 definePageMeta({ layout: 'app', role: 'manager' })
@@ -37,12 +38,31 @@ const filtered = computed(() => {
   )
 })
 
+// Stat cards per the design (screen 10): label, count, hint, strip colour,
+// and each card opens its filtered list.
 const summary = computed(() => [
-  { label: 'Open Job Tickets', value: jobs.items.filter((t) => !['completed', 'cancelled', 'delivered'].includes(t.status)).length, to: '/manager/jobs?f=open' },
-  { label: 'Needs your action', value: jobs.items.filter((t) => t.next_action?.actor === 'manager' && t.next_action.key !== 'none').length, to: '/manager/jobs?f=action' },
-  { label: 'In production', value: jobs.items.filter((t) => ['assigned', 'in_production', 'finishing'].includes(t.status)).length, to: '/manager/jobs?f=production' },
-  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length, to: '/manager/jobs?f=completed' },
+  { label: 'Needs you', value: jobs.items.filter((t) => t.next_action?.actor === 'manager' && t.next_action.key !== 'none').length, hint: 'Waiting on you', strip: 'brand' as const, to: '/manager/jobs?f=action' },
+  { label: 'New job tickets', value: jobs.items.filter((t) => t.current_stage === 'quote').length, hint: 'Newly received', strip: 'brand' as const, to: '/manager/jobs?f=quote' },
+  { label: 'In production', value: jobs.items.filter((t) => ['assigned', 'paid', 'in_production', 'finishing', 'quality_check'].includes(t.status)).length, hint: 'With assigned shops', strip: 'brand' as const, to: '/manager/jobs?f=production' },
+  { label: 'Ready for dispatch', value: jobs.items.filter((t) => t.status === 'ready').length, hint: 'QC approved', strip: 'success' as const, to: '/manager/jobs?f=delivery' },
+  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length, hint: 'Receipt confirmed', strip: 'ink' as const, to: '/manager/jobs?f=completed' },
 ])
+
+// Real response metrics (GET /manager-response-stats/) — never invented.
+type ResponseStats = {
+  median_response_time_seconds: number | null
+  responded_count: number
+  resolved_count: number
+}
+const responseStats = ref<ResponseStats | null>(null)
+const api2 = useApi()
+onMounted(async () => {
+  try {
+    responseStats.value = await api2.get<ResponseStats>('manager-response-stats/', { silent: true })
+  } catch {
+    responseStats.value = null
+  }
+})
 
 onMounted(() => jobs.fetchList())
 </script>
@@ -100,11 +120,13 @@ onMounted(() => jobs.fetchList())
           <dl class="space-y-2 text-xs">
             <div class="flex justify-between">
               <dt class="text-muted">Median first response</dt>
-              <dd class="font-bold">18 min</dd>
+              <dd class="font-bold">
+                {{ responseStats?.median_response_time_seconds ? formatDuration(responseStats.median_response_time_seconds / 60) : '—' }}
+              </dd>
             </div>
             <div class="flex justify-between">
-              <dt class="text-muted">Quotes sent this week</dt>
-              <dd class="font-bold">12</dd>
+              <dt class="text-muted">Quotes responded</dt>
+              <dd class="font-bold">{{ responseStats?.responded_count ?? '—' }}</dd>
             </div>
             <div class="flex justify-between">
               <dt class="text-muted">Jobs completed</dt>
