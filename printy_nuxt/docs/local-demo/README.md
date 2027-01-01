@@ -58,10 +58,16 @@ SECRET_KEY=dev-demo-secret-not-for-production DEBUG=1 \
 SECRET_KEY=dev-demo-secret-not-for-production DEBUG=1 \
   DJANGO_SETTINGS_MODULE=config.settings_sqlite \
   /tmp/apienv/bin/python manage.py shell -c "exec(open('seed_demo.py').read())"
-SECRET_KEY=dev-demo-secret-not-for-production DEBUG=1 ALLOWED_HOSTS='*' \
+ACCOUNT_EMAIL_VERIFICATION=optional \
+  SECRET_KEY=dev-demo-secret-not-for-production DEBUG=1 ALLOWED_HOSTS='*' \
   DJANGO_SETTINGS_MODULE=config.settings_sqlite \
   /tmp/apienv/bin/python manage.py runserver 0.0.0.0:8000
 ```
+
+`ACCOUNT_EMAIL_VERIFICATION=optional` lets a fresh sign-up sign in
+immediately: the activation email still prints to the API console (console
+email backend), but it does not block sign-in — mandatory verification would
+dead-end locally because the activation page is a live-site flow.
 
 Then in `printy_nuxt`: `yarn dev --port 4173`. Sign in at `/auth/sign-in`.
 
