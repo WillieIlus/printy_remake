@@ -162,7 +162,7 @@ async function saveProfile() {
 async function changePassword() {
   passwordError.value = null
   if (password.next.length < 10) {
-    passwordError.value = 'Use at least 10 characters.'
+    passwordError.value = 'Use at least 10 characters. Don\'t use only numbers, a common password, or your email address or name.'
     return
   }
   if (password.next !== password.confirm) {

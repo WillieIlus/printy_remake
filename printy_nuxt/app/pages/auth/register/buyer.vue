@@ -77,7 +77,7 @@ async function submit() {
       <BaseInput v-model="form.email" label="Email address" type="email" placeholder="you@company.co.ke" :error="errors.email" autocomplete="email" required />
       <BaseInput v-model="form.phone" label="Phone number" type="tel" placeholder="+254 7xx xxx xxx" :error="errors.phone" autocomplete="tel" inputmode="tel" hint="Used for M-Pesa and delivery" />
       <BaseInput v-model="form.company" label="Company (optional)" :error="errors.company" autocomplete="organization" />
-      <BaseInput v-model="form.password" label="Password" type="password" :error="errors.password" autocomplete="new-password" hint="10+ characters" required />
+      <BaseInput v-model="form.password" label="Password" type="password" :error="errors.password" autocomplete="new-password" hint="Use at least 10 characters. Do not use only numbers or your name/email." required />
       <BaseInput v-model="form.confirm" label="Confirm password" type="password" :error="errors.confirm" autocomplete="new-password" required />
       <BaseCheckbox v-model="form.terms" :error="errors.terms" label="I accept the Printy terms and privacy policy" description="We never share your artwork or contact details with a print shop without your manager." />
       <BaseButton type="submit" variant="brand" size="lg" block :loading="submitting">
