@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { LogOut } from 'lucide-vue-next'
 import { useAuthStore } from '~/stores/auth'
 import { useToastStore } from '~/stores/toast'
+import { roleHome } from '~/utils/navigation'
+import { shortRoleTitle, timeGreeting } from '~/utils/greeting'
 import BaseAvatar from '~/components/ui/BaseAvatar.vue'
-import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDrawer from '~/components/ui/BaseDrawer.vue'
 
 const auth = useAuthStore()
@@ -12,9 +14,19 @@ const mobileOpen = ref(false)
 
 const isAuthPage = computed(() => route.path.startsWith('/auth'))
 
+/** Friendly greeting — client clock; the app is SPA-rendered so this is safe. */
+const greeting = computed(() =>
+  timeGreeting(import.meta.client ? new Date().getHours() : 10),
+)
+const firstName = computed(() => {
+  const name = auth.fullName.trim()
+  return name ? name.split(/\s+/)[0] ?? name : ''
+})
+const roleTitle = computed(() => shortRoleTitle(auth.activeRole))
+
 async function signOut() {
   await auth.signOut()
-  toasts.info('Signed out', 'You have been signed out of Printy.')
+  toasts.info('Signed out', 'You have been signed out of Printy. Karibu tena!')
 }
 </script>
 
@@ -48,23 +60,29 @@ async function signOut() {
       </nav>
 
       <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="neu-btn hidden h-9 items-center rounded-control px-3 text-xs font-bold md:inline-flex"
-        >
-          EN
-        </button>
-        <button
-          type="button"
-          class="neu-btn hidden h-9 items-center rounded-control px-3 text-xs font-bold md:inline-flex"
-        >
-          SW
-        </button>
-
         <template v-if="auth.isAuthenticated">
-          <BaseAvatar :name="auth.fullName" :src="auth.currentUser?.avatar_url ?? null" size="sm" />
-          <span class="hidden text-sm font-semibold sm:block">{{ auth.fullName }}</span>
-          <BaseButton size="sm" variant="ghost" @click="signOut">Sign out</BaseButton>
+          <NuxtLink
+            :to="roleHome(auth.activeRole)"
+            class="flex items-center gap-2.5 rounded-control px-1 py-1 hover:bg-surface-2"
+            :title="`Open your ${roleTitle.toLowerCase()} workspace`"
+          >
+            <BaseAvatar :name="auth.fullName" :src="auth.currentUser?.avatar_url ?? null" size="sm" />
+            <span class="hidden text-left leading-tight sm:block">
+              <span class="block text-sm font-bold text-ink">
+                {{ greeting }}{{ firstName ? `, ${firstName}` : '' }}
+              </span>
+              <span class="block text-[11px] text-muted">{{ roleTitle }}</span>
+            </span>
+          </NuxtLink>
+          <button
+            type="button"
+            class="neu-btn flex h-9 w-9 items-center justify-center rounded-control text-muted hover:text-brand"
+            aria-label="Sign out"
+            title="Sign out"
+            @click="signOut"
+          >
+            <LogOut :size="16" />
+          </button>
         </template>
         <template v-else-if="!isAuthPage">
           <NuxtLink to="/auth/sign-in" class="neu-btn flex h-9 items-center rounded-control px-4 text-sm font-semibold">
