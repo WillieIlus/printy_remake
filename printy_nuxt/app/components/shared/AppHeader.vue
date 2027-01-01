@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LogOut } from 'lucide-vue-next'
+import { LogOut, RefreshCw } from 'lucide-vue-next'
 import { useAuthStore } from '~/stores/auth'
 import { useToastStore } from '~/stores/toast'
 import { roleHome } from '~/utils/navigation'
@@ -23,6 +23,18 @@ const firstName = computed(() => {
   return name ? name.split(/\s+/)[0] ?? name : ''
 })
 const roleTitle = computed(() => shortRoleTitle(auth.activeRole))
+
+/** Design 10's top-bar Refresh: silent re-pull of whatever lists are mounted. */
+const refreshing = ref(false)
+async function refreshNow() {
+  refreshing.value = true
+  try {
+    window.dispatchEvent(new CustomEvent('printy:refresh'))
+    await new Promise((resolve) => setTimeout(resolve, 350))
+  } finally {
+    refreshing.value = false
+  }
+}
 
 async function signOut() {
   await auth.signOut()
@@ -74,6 +86,16 @@ async function signOut() {
               <span class="block text-[11px] text-muted">{{ roleTitle }}</span>
             </span>
           </NuxtLink>
+          <button
+            type="button"
+            class="neu-btn flex h-9 items-center gap-1.5 rounded-control px-3 text-xs font-bold text-muted hover:text-ink"
+            aria-label="Refresh"
+            :disabled="refreshing"
+            @click="refreshNow"
+          >
+            <RefreshCw :size="14" :class="refreshing ? 'animate-spin' : ''" />
+            <span class="hidden sm:inline">Refresh</span>
+          </button>
           <button
             type="button"
             class="neu-btn flex h-9 w-9 items-center justify-center rounded-control text-muted hover:text-brand"

@@ -6,6 +6,7 @@ import BaseEmptyState from '~/components/ui/BaseEmptyState.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import BaseSkeleton from '~/components/ui/BaseSkeleton.vue'
 import DashboardSummary from '~/components/shared/DashboardSummary.vue'
+import TicketActionPanel from '~/components/job-ticket/TicketActionPanel.vue'
 import JobTicketCard from '~/components/job-ticket/JobTicketCard.vue'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
 import SearchBar from '~/components/shared/SearchBar.vue'
@@ -64,6 +65,21 @@ onMounted(async () => {
   }
 })
 
+/** The design's right-column preview: the first ticket waiting on you. */
+const previewRef = computed(
+  () =>
+    jobs.items.find(
+      (t) => t.next_action?.actor === 'manager' && t.next_action.key !== 'none' && !t.next_action.disabled,
+    )?.reference ?? null,
+)
+watch(
+  previewRef,
+  (ref) => {
+    if (ref) void jobs.fetchByReference(ref)
+  },
+  { immediate: true },
+)
+
 onMounted(() => jobs.fetchList())
 </script>
 
@@ -111,6 +127,27 @@ onMounted(() => jobs.fetchList())
       </RaisedSurface>
 
       <div class="space-y-4">
+        <RaisedSurface class="p-5">
+          <div class="flex items-center justify-between gap-3">
+            <p class="label-caps mb-0">Selected ticket preview</p>
+            <NuxtLink
+              v-if="previewRef"
+              :to="ticketTo(jobs.current ?? { current_stage: 'quote', reference: previewRef })"
+              class="text-xs font-bold text-brand hover:underline"
+            >
+              {{ previewRef }} →
+            </NuxtLink>
+          </div>
+          <div v-if="jobs.loadingCurrent && !jobs.current" class="mt-4">
+            <BaseSkeleton :lines="3" />
+          </div>
+          <TicketActionPanel v-else-if="previewRef" class="mt-4" />
+          <p v-else class="mt-3 text-xs text-muted">
+            Nothing needs you right now — new buyer requests appear here with their
+            next action and a one-click button.
+          </p>
+        </RaisedSurface>
+
         <RaisedSurface class="p-4">
           <p class="label-caps mb-2">Search</p>
           <SearchBar v-model="query" placeholder="Search tickets, customers…" />

@@ -281,7 +281,11 @@ export function normaliseTicket(raw: Raw): JobTicket {
     responsible_party: str(owner?.label) || null,
     next_action: nextAction,
     due_date: str(stageSource.due_at) || str(flat.requested_deadline) || null,
-    created_at: str(flat.created_at),
+    created_at:
+      str(flat.created_at) ||
+      str((raw.quote as Raw | undefined)?.created_at) ||
+      str((raw.assignment as Raw | undefined)?.created_at) ||
+      str((raw.timing as Raw | undefined)?.created_at),
     updated_at: str(flat.updated_at),
     links: null,
   }

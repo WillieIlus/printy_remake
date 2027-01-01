@@ -405,6 +405,19 @@
     border-top: 1.5px dashed rgb(28 24 20 / 0.22);
     height: 0;
   }
+  /* The design's double-stroke card: outer border + inner keyline. */
+  .card-double {
+    position: relative;
+  }
+  .card-double::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    pointer-events: none;
+  }
+
   .paper-sheet {
     background: #ffffff;
     border: 1px solid var(--hairline, rgb(28 24 20 / 0.14));
