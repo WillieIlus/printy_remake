@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { Share2 } from 'lucide-vue-next'
+import { Camera, Share2, ShieldCheck } from 'lucide-vue-next'
 import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 import InsetSurface from '~/components/ui/InsetSurface.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
@@ -55,6 +55,88 @@ const profile = reactive({
   email: auth.currentUser?.email ?? '',
   phone: auth.currentUser?.phone ?? '',
 })
+
+const phone = computed(() => profile.phone.trim())
+
+/* Photo (design 08: "Add a photo (PNG, JPG or WebP, up to 5 MB)"). */
+const photoInput = ref<HTMLInputElement | null>(null)
+const uploadingPhoto = ref(false)
+function pickPhoto() {
+  photoInput.value?.click()
+}
+async function onPhotoChosen(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!/\.(png|jpe?g|webp)$/i.test(file.name)) {
+    toast.error('Unsupported file', 'Choose a PNG, JPG or WebP image.')
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toast.error('Photo too large', 'Choose an image of 5 MB or less.')
+    return
+  }
+  uploadingPhoto.value = true
+  try {
+    const api = useApi()
+    const body = new FormData()
+    body.append('avatar', file)
+    await api.post('/profiles/me/avatar/', body)
+    await auth.refreshUser()
+    toast.success('Photo updated')
+  } catch (err) {
+    toast.error('Upload failed', (err as { message?: string }).message ?? 'Try another image.')
+  } finally {
+    uploadingPhoto.value = false
+  }
+}
+
+/* Phone verification (design 08: PHONE · not verified + "Verify this number").
+   Number travels with the profile; codes go to /auth/phone/request-code/ then
+   /auth/phone/verify/. OTP can be paused server-side (503 otp_paused). */
+const phoneVerified = computed(() => auth.currentUser?.is_phone_verified === true)
+const phoneDirty = computed(
+  () => (auth.currentUser?.phone ?? '') !== profile.phone.trim(),
+)
+const phoneState = reactive({
+  phase: 'idle' as 'idle' | 'awaiting-code',
+  busy: false,
+  error: null as string | null,
+  code: '',
+})
+async function requestCode() {
+  phoneState.busy = true
+  phoneState.error = null
+  try {
+    const api = useApi()
+    await api.post('/auth/phone/request-code/', {})
+    phoneState.phase = 'awaiting-code'
+    toast.success('Code sent', 'Check the API console for the local demo code.')
+  } catch (err) {
+    const e = err as { message?: string }
+    phoneState.error = e.message ?? 'Could not send a code.'
+  } finally {
+    phoneState.busy = false
+  }
+}
+async function confirmCode() {
+  phoneState.busy = true
+  phoneState.error = null
+  try {
+    const api = useApi()
+    await api.post('/auth/phone/verify/', { code: phoneState.code.trim() })
+    await auth.refreshUser()
+    phoneState.phase = 'idle'
+    phoneState.code = ''
+    toast.success('Phone verified')
+  } catch (err) {
+    const e = err as { message?: string }
+    phoneState.error = e.message ?? 'Could not verify the code.'
+  } finally {
+    phoneState.busy = false
+  }
+}
 
 const password = reactive({ current: '', next: '', confirm: '' })
 const savingProfile = ref(false)
@@ -121,6 +203,25 @@ const activeRole = computed({
       <RaisedSurface class="p-5">
         <div class="flex items-center gap-4">
           <BaseAvatar :name="auth.fullName" :src="user?.avatar_url ?? null" size="lg" />
+          <input
+            ref="photoInput"
+            type="file"
+            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+            class="hidden"
+            @change="onPhotoChosen"
+          >
+          <div>
+            <button
+              type="button"
+              class="flex items-center gap-1.5 text-xs font-bold text-brand hover:text-brand-2"
+              :disabled="uploadingPhoto"
+              @click="pickPhoto"
+            >
+              <Camera :size="14" />
+              {{ uploadingPhoto ? 'Uploading…' : 'Add a photo' }}
+            </button>
+            <p class="mt-0.5 text-[11px] text-muted">PNG, JPG or WebP, up to 5 MB</p>
+          </div>
           <div>
             <p class="text-base font-bold">{{ auth.fullName }}</p>
             <p class="text-xs text-muted">{{ user?.email }}</p>
@@ -161,8 +262,62 @@ const activeRole = computed({
           <BaseInput v-model="profile.first_name" label="First name" />
           <BaseInput v-model="profile.last_name" label="Last name" />
           <BaseInput v-model="profile.email" label="Email address" type="email" />
-          <BaseInput v-model="profile.phone" label="Phone" type="tel" />
+          <div>
+            <BaseInput v-model="profile.phone" label="Phone" type="tel" />
+            <p class="mt-1 flex items-center gap-1 text-[11px] font-semibold">
+              <ShieldCheck
+                :size="13"
+                :class="phoneVerified ? 'text-success' : 'text-muted'"
+              />
+              <span :class="phoneVerified ? 'text-success' : 'text-muted'">
+                {{ phoneVerified ? '· verified' : '· not verified' }}
+              </span>
+            </p>
+          </div>
         </div>
+
+        <div
+          v-if="phone && !phoneVerified"
+          class="neu-inset-sm mt-4 p-4"
+        >
+          <p v-if="phoneDirty" class="text-xs leading-5 text-muted">
+            Save your profile to update the number, then verify it.
+          </p>
+          <template v-else>
+            <p class="text-xs font-bold text-ink">Verify this number</p>
+            <p class="mt-1 text-xs leading-5 text-muted">
+              We text a 6-digit code to {{ phone }}. Verified numbers can receive
+              payout confirmations.
+            </p>
+            <div v-if="phoneState.phase === 'awaiting-code'" class="mt-3 flex flex-wrap items-center gap-2">
+              <BaseInput
+                v-model="phoneState.code"
+                label="6-digit code"
+                class="w-40"
+                inputmode="numeric"
+              />
+              <BaseButton size="sm" variant="brand" :loading="phoneState.busy" @click="confirmCode">
+                Confirm code
+              </BaseButton>
+              <BaseButton size="sm" :disabled="phoneState.busy" @click="requestCode">
+                Resend
+              </BaseButton>
+            </div>
+            <BaseButton
+              v-else
+              size="sm"
+              class="mt-3"
+              :loading="phoneState.busy"
+              @click="requestCode"
+            >
+              Verify this number
+            </BaseButton>
+            <p v-if="phoneState.error" class="mt-2 text-xs font-semibold text-danger">
+              {{ phoneState.error }}
+            </p>
+          </template>
+        </div>
+
         <div class="mt-4 flex justify-end">
           <BaseButton variant="brand" :loading="savingProfile" @click="saveProfile">
             Save profile

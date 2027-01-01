@@ -143,5 +143,11 @@ export const useAuthStore = defineStore('auth', {
       const user = await api.patch<User>('/auth/me/', payload)
       this.user = user
     },
+
+    /** Re-pull /auth/me after server-side changes (avatar upload, phone verify). */
+    async refreshUser() {
+      const api = useApi()
+      this.user = await api.get<User>('/auth/me/')
+    },
   },
 })

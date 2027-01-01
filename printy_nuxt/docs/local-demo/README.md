@@ -58,7 +58,8 @@ SECRET_KEY=dev-demo-secret-not-for-production DEBUG=1 \
 SECRET_KEY=dev-demo-secret-not-for-production DEBUG=1 \
   DJANGO_SETTINGS_MODULE=config.settings_sqlite \
   /tmp/apienv/bin/python manage.py shell -c "exec(open('seed_demo.py').read())"
-ACCOUNT_EMAIL_VERIFICATION=optional \
+ACCOUNT_EMAIL_VERIFICATION=optional PHONE_OTP_ENABLED=true \
+  MESSAGE_PROVIDER=console \
   SECRET_KEY=dev-demo-secret-not-for-production DEBUG=1 ALLOWED_HOSTS='*' \
   DJANGO_SETTINGS_MODULE=config.settings_sqlite \
   /tmp/apienv/bin/python manage.py runserver 0.0.0.0:8000
@@ -68,6 +69,14 @@ ACCOUNT_EMAIL_VERIFICATION=optional \
 immediately: the activation email still prints to the API console (console
 email backend), but it does not block sign-in — mandatory verification would
 dead-end locally because the activation page is a live-site flow.
+
+`PHONE_OTP_ENABLED=true` turns on self-service phone verification
+(`POST /api/auth/phone/request-code/` + `/auth/phone/verify/`; without it the
+endpoints answer `503 otp_paused`). With `MESSAGE_PROVIDER=console` the SMS is
+faked and the 6-digit code prints to the API process log
+(`LOCAL SMS (fake provider) … Your Printy verification code is 123456.`) —
+type that code into Settings → Profile → Verify this number. Requests throttle
+to one code per 60s (`429 otp_throttled` if you resend sooner).
 
 Then in `printy_nuxt`: `yarn dev --port 4173`. Sign in at `/auth/sign-in`.
 

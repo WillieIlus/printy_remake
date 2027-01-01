@@ -78,6 +78,8 @@ export interface User {
   referral_signups?: number | null
   referral_active?: number | null
   referral_requests?: number | null
+  is_email_verified?: boolean | null
+  is_phone_verified?: boolean | null
 }
 
 export interface PublicUser {
