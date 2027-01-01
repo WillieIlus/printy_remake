@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { AccountStatus, Role, User } from '~/types'
+import { normaliseRole } from '~/utils/roles'
 
 interface AuthState {
   user: User | null
@@ -64,12 +65,11 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     isAuthenticated: (s) => s.user !== null,
     currentUser: (s) => s.user,
-    activeRole: (s): Role | null =>
-      (s.role as Role | null) ?? (s.user?.role ?? null),
-    isBuyer: (s) => (s.role as Role) === 'buyer',
-    isManager: (s) => (s.role as Role) === 'manager',
-    isPrinter: (s) => (s.role as Role) === 'printer',
-    isAdmin: (s) => (s.role as Role) === 'admin',
+    activeRole: (s): Role | null => normaliseRole(s.role) ?? normaliseRole(s.user?.role),
+    isBuyer: (s) => normaliseRole(s.role) === 'buyer',
+    isManager: (s) => normaliseRole(s.role) === 'manager',
+    isPrinter: (s) => normaliseRole(s.role) === 'printer',
+    isAdmin: (s) => normaliseRole(s.role) === 'admin',
     accountStatus: (s): AccountStatus | null => s.user?.account_status ?? null,
     fullName: (s) =>
       s.user ? `${s.user.first_name} ${s.user.last_name}`.trim() : '',
@@ -95,9 +95,12 @@ export const useAuthStore = defineStore('auth', {
       this.error = null
       try {
         const api = useApi()
-        const data = await api.get<{ user: User; role: Role }>('/auth/me/')
-        this.user = data.user ?? data
-        this.role = data.role ?? this.user.role
+        // /auth/me/ is a flat payload whose `role` uses the backend
+        // vocabulary (client/partner/production/super_admin) — normalise it
+        // so every consumer (guards, menus, redirects) sees UI roles.
+        const data = await api.get<Partial<User> & { user?: User; role?: string; active_role?: string }>('/auth/me/')
+        this.user = (data.user ?? data) as User
+        this.role = normaliseRole(data.role ?? data.active_role ?? null)
       } catch (err) {
         // 401 here simply means "no session yet" — not an error state.
         this.clearSession()
