@@ -98,24 +98,27 @@
   See docs/design-inventory.md.
 */
 @theme {
-  --color-cream: #f6f4ee;
-  --color-surface: #fdfbf4;
-  --color-surface-2: #f4f0e8;
-  --color-surface-3: #ece8de;
-  --color-ink: #172b36;
-  --color-ink-2: #252b2e;
-  --color-ink-3: #565043;
-  --color-muted: #736e7a;
+  /* Drive design palette (printy-neumorphic.svg):
+     canvas #F0EEE8 · raised #EAE8E1 · inset #E7E3D5/#E3DFD2 · hairline #DDD8C9
+     ink #292D35 · body #4B4E57 · label #7E7D76 · accent #D66A42/#BD5735 · mark #e54725 · green #43866B */
+  --color-cream: #f0eee8;
+  --color-surface: #eae8e1;
+  --color-surface-2: #e7e3d5;
+  --color-surface-3: #e3dfd2;
+  --color-ink: #292d35;
+  --color-ink-2: #4b4e57;
+  --color-ink-3: #4b4e57;
+  --color-muted: #7e7d76;
   --color-muted-2: #8b857a;
-  --color-line: #e4ded5;
-  --color-line-2: #d4ccbc;
-  --color-brand: #d64225;
-  --color-brand-2: #a8301a;
+  --color-line: #ddd8c9;
+  --color-line-2: #cfc9b8;
+  --color-brand: #d66a42;
+  --color-brand-2: #bd5735;
   --color-brand-3: #e44725;
   --color-brand-deep: #f07822;
-  --color-brand-soft: #f4d9ce;
-  --color-success: #367a62;
-  --color-success-soft: #e8f2ed;
+  --color-brand-soft: #f3e0d7;
+  --color-success: #43866b;
+  --color-success-soft: #e2efe6;
   --color-danger: #b94b4b;
   --color-danger-soft: #f7e9e7;
   --color-warning: #b77932;
@@ -126,7 +129,7 @@
   --color-accent-green: #27945d;
   --color-accent-red: #d94b4b;
   --color-accent-purple: #8060d3;
-  --color-charcoal: #2b2e34;
+  --color-charcoal: #292d35;
   --color-logo: #e44725;
 
   --font-sans: "Aglet Sans", Inter, ui-sans-serif, system-ui, -apple-system,
@@ -337,7 +340,7 @@
     border-radius: 50%;
     background: currentColor;
   }
-  .status-green { color: #2d6a53; background: #e8f2ed; border-color: rgb(54 122 98 / 0.45); }
+  .status-green { color: #35705a; background: #e2efe6; border-color: rgb(67 134 107 / 0.45); }
   .status-amber { color: #8a5a22; background: #f8efdf; border-color: rgb(183 121 50 / 0.5); }
   .status-red { color: #a34747; background: #f7e9e7; border-color: rgb(185 75 75 / 0.45); }
   .status-neutral { color: #4f5b60; background: #eeefed; border-color: rgb(79 91 96 / 0.35); }
@@ -403,7 +406,7 @@
     height: 0;
   }
   .paper-sheet {
-    background: var(--card-stock, #fdfbf4);
+    background: #ffffff;
     border: 1px solid var(--hairline, rgb(28 24 20 / 0.14));
     border-radius: 20px;
     box-shadow: var(--shadow-sheet);
