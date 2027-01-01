@@ -19,6 +19,7 @@ definePageMeta({ layout: 'default', public: true })
 
 const quotes = useQuotesStore()
 const auth = useAuthStore()
+const api = useApi()
 
 const products = [
   { value: 'business_cards', label: 'Business Cards', category: 'Marketing print' },
@@ -77,7 +78,6 @@ async function loadPreview() {
   previewLoading.value = true
   previewError.value = null
   try {
-    const api = useApi()
     const data = await api.post<Record<string, unknown>>('/calculator/public-preview/', {
       product: form.product,
       quantity: form.quantity,
@@ -109,6 +109,9 @@ async function loadPreview() {
 watch(
   () => ({ ...form }),
   () => {
+    // The preview request runs in the browser only: during static generation
+    // the debounce timer would fire with no Nuxt instance and no API to call.
+    if (!import.meta.client) return
     clearTimeout(previewTimer)
     previewTimer = setTimeout(loadPreview, 350)
   },
@@ -128,7 +131,6 @@ onMounted(loadManagers)
 async function submit() {
   submitting.value = true
   try {
-    const api = useApi()
     const payload: Record<string, unknown> = {
       product: form.product,
       quantity: form.quantity,

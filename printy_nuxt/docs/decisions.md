@@ -109,3 +109,48 @@ reversed in this file.
     `devServer.allowedHosts: true` so the sandbox preview host works in
     development; production hosting is a deployment concern, not a code
     default beyond binding 0.0.0.0.
+
+19. **The live printy.ke look and copy are the authority (ported).**
+    To replace the live site, the app was re-skinned with the shipped
+    product's system: Paper & Press tokens (#F6F4EE canvas / #FDFBF4 stock /
+    #D64225 action / #172B36 ink), the paper/neu shadows, the Aglet Sans
+    14-cut family, `lucide-vue-next` icons and the verbatim landing copy
+    (hero "Where's my job? / Never call again.", custody sub, six-step
+    journey "From first brief to final handover."). Token *names* are kept,
+    values replaced, so the whole app re-skins at once; the SVG-measured
+    cream/terracotta values remain documented as the superseded baseline.
+
+20. **The public chrome is a layout, not a wrapper component.**
+    The live `PublicShell` became `PublicHeader.vue` + `PublicFooter.vue`
+    rendered by `layouts/default.vue` — no page-by-page rewiring. Nav routes
+    are adapted to this app's map (/calculator instead of /quote, sign-up to
+    /auth/role-selection, "Become a print manager" to
+    /auth/register/manager). The old `CookieBar` is NOT ported: it exists to
+    ask for storage access when a third-party proxy partitions cookies, a
+    flow this app (first-party cookies via the API origin) does not have.
+    Legal + help pages are ported verbatim (`app/content/legal.ts`, hardened
+    v2 copy) as `app/pages/[legal].vue` with the live URLs /terms /privacy
+    /help /legal.
+
+21. **Static generation is the deploy target.**
+    `yarn build` runs `nuxt generate` (Node-server alternative stays as
+    `build:server`). The config throws if `nuxt generate` runs without
+    `NUXT_PUBLIC_API_BASE` (a static site has no server to proxy through;
+    the API origin is fixed at build time). Public pages prerender
+    (/, /calculator, /track, /about, /contact, /terms, /privacy, /help,
+    /legal); signed-in areas are `ssr:false` route rules served from
+    200.html by the catch-all. `deploy/digitalocean-app.yaml` (source_dir
+    `printy_nuxt`, output `.output/public`, catchall 200.html) and
+    `deploy/nginx.printy.ke.conf` are adapted from the live deploy specs.
+    Landing counters come from `GET public/stats/` (verified:
+    `workflow_views.py:1828`, AllowAny, `{print_managers, print_shops,
+    jobs_completed}`) and render only when a count is > 0 — zero is a valid,
+    honest answer, never an invented number.
+
+22. **Composables that need the Nuxt instance are never called from timers.**
+    Static generation caught a real bug: the calculator's debounced preview
+    fired its `setTimeout` during prerender with no Nuxt app available
+    (`NUXT_E1001`). `useApi()` is hoisted to setup scope and the debounce
+    only schedules in the browser (`import.meta.client` guard). The sidebar's
+    hard-coded fake `Messages: 10` badge was removed in the same pass —
+    badges come from real notification counts only.

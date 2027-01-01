@@ -4,6 +4,61 @@ Measured from `docs/source/printy-neumorphic.svg` (the supplied 33-screen
 neumorphic design). All values below were extracted programmatically from the
 SVG, not eyeballed.
 
+## The live printy.ke system (current authority)
+
+The app is now skinned with the **live product's** system ("Paper & Press"),
+ported from the shipped printy.ke codebase — the SVG-measured cream/terracotta
+values further down are the historical baseline and are **superseded** by the
+values in this section. Token names are unchanged so every screen re-skins at
+once.
+
+### Palette (live)
+
+| Token | Live value | Use |
+| --- | --- | --- |
+| `--color-cream` (canvas) | `#F6F4EE` | app foundation |
+| `--color-surface` (card stock) | `#FDFBF4` | raised cards |
+| `--color-surface-2` | `#F4F0E8` | alt panels |
+| `--color-surface-3` (paper-2) | `#ECE8DE` | deep panels |
+| `--color-line` | `#E4DED5` | hairlines (`--hairline rgb(28 24 20/.14)`) |
+| `--color-ink` | `#172B36` | headings, dark bands, tab active |
+| `--color-ink-2` (copy) | `#252B2E` | body text |
+| `--color-muted` | `#736E7A` | labels, captions |
+| `--color-brand` (action) | `#D64225` | primary buttons, links, active states |
+| `--color-brand-2` (action-hover) | `#A8301A` | kicker + hover accents |
+| `--color-brand-3` / `--color-logo` | `#E44725` | logo orange, squiggle |
+| `--color-brand-deep` (accent) | `#F07822` | icon tiles, progress gradient |
+| `--color-brand-soft` | `#F4D9CE` | selection tint (`::selection`) |
+| `--color-success` | `#367A62` (+ `#E8F2ED`) | paid / approved |
+| `--color-danger` | `#B94B4B` (+ `#F7E9E7`) | destructive, overdue |
+| `--color-warning` | `#B77932` (+ `#F8EFDF`) | warning tint |
+| accent family | blue `#2F6FED` · green `#27945D` · red `#D94B4B` · purple `#8060D3` · charcoal `#2B2E34` | `.neu-icon--*` / `.neu-badge--*` tiles |
+
+### Paper + neu system (live)
+
+- `--shadow-paper`: `inset 0 1px 0 rgb(255 255 255/.75), 0 1px 0 rgb(28 24 20/.08), 0 12px 28px -14px rgb(28 24 20/.28)`; `--shadow-sheet` deepens it (28/60 px).
+- `.app-surface`: paper card (`--card-stock #FDFBF4`, hairline border, radius 16) with the radial-dot texture `::before`; `app-surface-success/-danger` variants; hover lifts.
+- Buttons: `.btn-primary` flat `#D64225` with `--shadow-orange` + text-shadow (hover brightness .95, −1 px), `.btn-secondary` cream gradient (hover border orange), `.btn-cta` (52 px), `.btn-danger`, `.btn-quiet`.
+- `.chip` pill system (`is-selected` = orange fill), `.status-green/amber/red/neutral/blue` outlined dot pills, `.field` (r12 inset, orange focus ring), `.kicker` / `.mini-label` caps, `.page-title` `clamp(1.55rem,2.2vw,2.12rem) / -.04em`.
+- `.nav-tab-active`: dark gradient `#2B4150→#22374A` inset + 3 px orange left bar; `.perforation` dashed rule; `.live-pill` + `.pulse-dot` (`#2FBF71`).
+- Neu: raised `#FDFBF4`/`#F4F0E8`, inset `#EFEBE3`, shell radius 26 / card 18 / input 16 / pill 999, `--neu-shadow-raised: -6px -6px 14px rgb(255 255 255/.88), 7px 9px 18px rgb(186 176 160/.36), inset 1px 1px 0 #fff`, progress fill gradient `#D64225→#F07822`, `.neu-dark` surface `#24272B`.
+- Focus: `:focus-visible` orange outline (3 px `rgba(229,71,37,.42)`), offset 2.
+
+### Type (live)
+
+Full Aglet Sans family — 14 owner-supplied static cuts (Black → Extra Light,
+each with italic) loaded from `public/fonts/aglet/` via `@font-face`
+(`font-display: swap`). Montserrat fallback removed; body is 14 px Aglet Sans.
+
+### Icons (live)
+
+`lucide-vue-next` is the icon set. `app/components/ui/AppIcon.vue` maps the
+string keys in `utils/navigation.ts` (dashboard/tickets/messages/…) to Lucide
+components; landing uses FileText / Layers3 / PackageCheck / ShieldCheck /
+Scale / History / ArrowRight directly.
+
+## Historical baseline (superseded, measured from the design SVG)
+
 ## Canvases and chrome
 
 - 33 screens on a 1536 px-wide canvas (~59,952 px tall).

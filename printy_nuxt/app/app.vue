@@ -16,17 +16,21 @@ onMounted(() => {
 
 useHead({
   titleTemplate: (title?: string) =>
-    title ? `${title} · Printy` : 'Printy — Managed printing in Kenya',
+    title ? `${title} — Printy` : 'Printy — Your printing, managed',
   htmlAttrs: { lang: 'en-KE' },
   meta: [
     { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     {
       name: 'description',
       content:
-        'One Job Ticket from quote to doorstep. Managed printing in Kenya: quote, payment, artwork, production and delivery in a single ticket.',
+        'Get a clear quotation, work with a dedicated print manager and follow your order from requirements to handover. Printy holds your payment in custody and releases payouts only after the job is completed, or a dispute is decided.',
     },
+    { name: 'theme-color', content: '#172B36' },
   ],
-  link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+  link: [
+    { rel: 'icon', href: '/favicon.ico' },
+    { rel: 'icon', type: 'image/svg+xml', href: '/logo-mark.svg' },
+  ],
 })
 </script>
 

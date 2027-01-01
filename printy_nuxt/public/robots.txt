@@ -1,0 +1,9 @@
+User-agent: *
+Disallow: /auth/
+Disallow: /buyer
+Disallow: /manager
+Disallow: /printer
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: https://printy.ke/sitemap.xml

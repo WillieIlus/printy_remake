@@ -1,76 +1,86 @@
-import type { Role } from '~/types'
-
 export interface NavItem {
   label: string
   to: string
+  /** Key into `components/ui/AppIcon.vue` (lucide-vue-next, the live set). */
   icon: string
   badge?: number
   exact?: boolean
 }
 
+export type RoleKey = 'buyer' | 'manager' | 'printer' | 'admin'
+
 /**
- * Role-aware navigation. Mirrors the sidebars in the supplied SVG screens:
- * buyer (Overview / My Job Tickets / Messages / Notifications / Settings),
- * manager (Overview / Job Tickets / Clients / Earnings / Messages / Settings),
- * printer (Overview / Job Tickets / My Shop / Earnings / Messages / Settings),
- * admin (Operations desk / Users / Managers / Printers / Job Tickets /
- * Payments / Disputes / Messages).
+ * Role navigation contract, matching the workspace sidebars.
+ * Icons are lucide keys — the live site's icon language.
  */
-export function navForRole(role: Role | null | undefined): NavItem[] {
+export function navForRole(role: string | null): NavItem[] {
   switch (role) {
-    case 'buyer':
-      return [
-        { label: 'Overview', to: '/buyer', icon: '◉', exact: true },
-        { label: 'My Job Tickets', to: '/buyer/jobs', icon: '▤' },
-        { label: 'Messages', to: '/buyer/messages', icon: '✉', badge: 0 },
-        { label: 'Notifications', to: '/buyer/notifications', icon: '◔' },
-        { label: 'Settings', to: '/settings', icon: '⚙' },
-      ]
     case 'manager':
       return [
-        { label: 'Overview', to: '/manager', icon: '◉', exact: true },
-        { label: 'Job Tickets', to: '/manager/jobs', icon: '▤' },
-        { label: 'Clients', to: '/manager/clients', icon: '◈' },
-        { label: 'Earnings', to: '/manager/earnings', icon: '▦' },
-        { label: 'Messages', to: '/manager/messages', icon: '✉', badge: 0 },
-        { label: 'Settings', to: '/settings', icon: '⚙' },
+        { label: 'Overview', to: '/manager', icon: 'dashboard', exact: true },
+        { label: 'Job Tickets', to: '/manager/jobs', icon: 'tickets' },
+        { label: 'Clients', to: '/manager/clients', icon: 'clients' },
+        { label: 'Earnings', to: '/manager/earnings', icon: 'earnings' },
+        { label: 'Messages', to: '/manager/messages', icon: 'messages', badge: 0 },
+        { label: 'Settings', to: '/settings', icon: 'settings' },
       ]
     case 'printer':
       return [
-        { label: 'Overview', to: '/printer', icon: '◉', exact: true },
-        { label: 'Job Tickets', to: '/printer/jobs', icon: '▤' },
-        { label: 'My Shop', to: '/printer/shop', icon: '⌂' },
-        { label: 'Earnings', to: '/printer/earnings', icon: '▦' },
-        { label: 'Messages', to: '/printer/messages', icon: '✉', badge: 0 },
-        { label: 'Settings', to: '/settings', icon: '⚙' },
+        { label: 'Overview', to: '/printer', icon: 'dashboard', exact: true },
+        { label: 'Job Tickets', to: '/printer/jobs', icon: 'tickets' },
+        { label: 'My Shop', to: '/printer/shop', icon: 'shop' },
+        { label: 'Earnings', to: '/printer/earnings', icon: 'earnings' },
+        { label: 'Messages', to: '/printer/messages', icon: 'messages', badge: 0 },
+        { label: 'Settings', to: '/settings', icon: 'settings' },
       ]
     case 'admin':
       return [
-        { label: 'Operations desk', to: '/admin', icon: '◉', exact: true },
-        { label: 'Users', to: '/admin/users', icon: '◈' },
-        { label: 'Managers', to: '/admin/managers', icon: '▣' },
-        { label: 'Printers', to: '/admin/printers', icon: '⌂' },
-        { label: 'Job Tickets', to: '/admin/tickets', icon: '▤' },
-        { label: 'Payments', to: '/admin/payments', icon: '▦' },
-        { label: 'Disputes', to: '/admin/disputes', icon: '◇' },
-        { label: 'Messages', to: '/admin/messages', icon: '✉', badge: 0 },
+        { label: 'Operations desk', to: '/admin', icon: 'dashboard', exact: true },
+        { label: 'Users', to: '/admin/users', icon: 'users' },
+        { label: 'Managers', to: '/admin/managers', icon: 'managers' },
+        { label: 'Printers', to: '/admin/printers', icon: 'printers' },
+        { label: 'Job Tickets', to: '/admin/tickets', icon: 'tickets' },
+        { label: 'Payments', to: '/admin/payments', icon: 'payments' },
+        { label: 'Disputes', to: '/admin/disputes', icon: 'disputes' },
+        { label: 'Messages', to: '/admin/messages', icon: 'messages', badge: 0 },
       ]
+    case 'buyer':
     default:
-      return []
+      return [
+        { label: 'Overview', to: '/buyer', icon: 'dashboard', exact: true },
+        { label: 'My Job Tickets', to: '/buyer/jobs', icon: 'tickets' },
+        { label: 'Messages', to: '/buyer/messages', icon: 'messages', badge: 0 },
+        { label: 'Notifications', to: '/buyer/notifications', icon: 'notifications' },
+        { label: 'Settings', to: '/settings', icon: 'settings' },
+      ]
   }
 }
 
-export function roleLabel(role: Role | null | undefined): string {
+export function roleLabel(role: string | null): string {
   switch (role) {
     case 'buyer':
-      return 'Client'
+      return 'Buyer workspace'
     case 'manager':
-      return 'Print manager'
+      return 'Print manager workspace'
     case 'printer':
-      return 'Print partner'
+      return 'Production workspace'
     case 'admin':
-      return 'Administrator'
+      return 'Printy operations'
     default:
-      return 'Guest'
+      return 'Workspace'
+  }
+}
+
+/** Route root for a role — used after sign-in and by the role guard. */
+export function roleHome(role: string | null): string {
+  switch (role) {
+    case 'manager':
+      return '/manager'
+    case 'printer':
+      return '/printer'
+    case 'admin':
+      return '/admin'
+    default:
+      return '/buyer'
   }
 }

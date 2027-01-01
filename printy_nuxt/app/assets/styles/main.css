@@ -3,145 +3,378 @@
 @import "./neumorphism.css";
 
 /*
-  Brand typefaces served from /public/fonts (supplied Drive source set).
-  Aglet Sans carries the UI; Montserrat Variable is the supplied fallback.
+  Brand typefaces — the full Aglet Sans family exactly as served on the live
+  site (owner-supplied TTF cuts), loaded from /public/fonts/aglet.
 */
 @font-face {
   font-family: "Aglet Sans";
-  src: url("/fonts/aglet-sans-regular.ttf") format("truetype");
-  font-weight: 400;
+  src: url("/fonts/aglet/AgletSans-Black.ttf") format("truetype");
+  font-weight: 800;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Aglet Sans";
-  src: url("/fonts/aglet-sans-semibold.ttf") format("truetype");
-  font-weight: 600;
-  font-style: normal;
+  src: url("/fonts/aglet/AgletSans-Black-Italic.ttf") format("truetype");
+  font-weight: 800;
+  font-style: italic;
   font-display: swap;
 }
 @font-face {
   font-family: "Aglet Sans";
-  src: url("/fonts/aglet-sans-bold.ttf") format("truetype");
+  src: url("/fonts/aglet/AgletSans-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Aglet Sans";
-  src: url("/fonts/aglet-sans-ultra.ttf") format("truetype");
-  font-weight: 800;
+  src: url("/fonts/aglet/AgletSans-Bold-Italic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Semibold.ttf") format("truetype");
+  font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: "Montserrat";
-  src: url("/fonts/montserrat-var.woff2") format("woff2-variations");
-  font-weight: 100 900;
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Semibold-Italic.ttf") format("truetype");
+  font-weight: 600;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Regular.ttf") format("truetype");
+  font-weight: 400;
   font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Light.ttf") format("truetype");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Light-Italic.ttf") format("truetype");
+  font-weight: 300;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Extra-Light.ttf") format("truetype");
+  font-weight: 200;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aglet Sans";
+  src: url("/fonts/aglet/AgletSans-Extra-Light-Italic.ttf") format("truetype");
+  font-weight: 200;
+  font-style: italic;
   font-display: swap;
 }
 
 /*
-  Design tokens extracted from the supplied `printy-neumorphic.svg` source
-  (cream foundation #ECE9E0, ink #292D35, terracotta #D66A42→#C25A36,
-  neumorphic dual-shadow surfaces). See docs/design-inventory.md.
+  Theme tokens — values are the LIVE printy.ke palette (the shipped product),
+  kept under the established token names so every screen re-skins at once:
+  ink #172B36, action #D64225, canvas #F6F4EE, card stock #FDFBF4.
+  See docs/design-inventory.md.
 */
 @theme {
-  --color-cream: #ece9e0;
-  --color-surface: #f0eee8;
-  --color-surface-2: #eae8e1;
-  --color-surface-3: #e7e3d6;
-  --color-ink: #292d35;
-  --color-ink-2: #4b4e57;
-  --color-ink-3: #2f3238;
-  --color-muted: #7e7d76;
-  --color-muted-2: #9a9587;
-  --color-line: #ddd8c9;
-  --color-line-2: #d6d0bf;
-  --color-brand: #d66a42;
-  --color-brand-2: #c25a36;
-  --color-brand-3: #bd5735;
-  --color-brand-deep: #e54725;
-  --color-brand-soft: #f3d9c6;
-  --color-success: #43866b;
-  --color-success-soft: #e2efe6;
-  --color-danger: #bc5550;
-  --color-danger-soft: #f9e8e4;
-  --color-warn-soft: #f8e7db;
+  --color-cream: #f6f4ee;
+  --color-surface: #fdfbf4;
+  --color-surface-2: #f4f0e8;
+  --color-surface-3: #ece8de;
+  --color-ink: #172b36;
+  --color-ink-2: #252b2e;
+  --color-ink-3: #565043;
+  --color-muted: #736e7a;
+  --color-muted-2: #8b857a;
+  --color-line: #e4ded5;
+  --color-line-2: #d4ccbc;
+  --color-brand: #d64225;
+  --color-brand-2: #a8301a;
+  --color-brand-3: #e44725;
+  --color-brand-deep: #f07822;
+  --color-brand-soft: #f4d9ce;
+  --color-success: #367a62;
+  --color-success-soft: #e8f2ed;
+  --color-danger: #b94b4b;
+  --color-danger-soft: #f7e9e7;
+  --color-warning: #b77932;
+  --color-warn-soft: #f8efdf;
+  /* Live accent family (icon tiles, badges, progress). */
+  --color-accent: #f07822;
+  --color-accent-blue: #2f6fed;
+  --color-accent-green: #27945d;
+  --color-accent-red: #d94b4b;
+  --color-accent-purple: #8060d3;
+  --color-charcoal: #2b2e34;
+  --color-logo: #e44725;
 
-  --font-sans: "Aglet Sans", "AgletSansVF", Montserrat, "Helvetica Neue", Arial,
-    sans-serif;
+  --font-sans: "Aglet Sans", Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
 
-  --shadow-raised: 4px 5px 8px rgba(201, 198, 189, 0.8),
-    -3px -3px 6px rgba(255, 255, 255, 0.95);
-  --shadow-raised-sm: 2px 2.5px 4px rgba(201, 198, 189, 0.6),
-    -1.8px -1.8px 3.6px rgba(255, 255, 255, 0.9);
-  --shadow-raised-lg: 8px 10px 18px rgba(201, 198, 189, 0.75),
-    -6px -6px 12px rgba(255, 255, 255, 0.9);
-  --shadow-inset: inset 2.2px 2.2px 4px rgba(201, 198, 189, 0.85),
-    inset -2.2px -2.2px 4px rgba(255, 255, 255, 0.95);
-  --shadow-inset-sm: inset 1.4px 1.4px 2.8px rgba(201, 198, 189, 0.55),
-    inset -1.4px -1.4px 2.8px rgba(255, 255, 255, 0.8);
-
-  --radius-card: 14px;
-  --radius-panel: 12px;
-  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-panel: 18px;
+  --radius-control: 12px;
   --radius-chip: 8px;
-
-  --text-2xs: 10.5px;
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-base: 14.5px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --text-2xl: 27px;
+  --radius-rule: 3px;
 }
 
+/* Base layer: live-typography foundations. */
 @layer base {
   html {
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
+    background: #f6f4ee;
+    scroll-behavior: smooth;
   }
-
   body {
-    background-color: var(--color-cream);
-    color: var(--color-ink);
+    margin: 0;
+    min-width: 320px;
+    color: #252b2e;
     font-family: var(--font-sans);
-    font-size: var(--text-base);
-    line-height: 1.45;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
   }
-
-  /* Visible focus state for keyboard users on every interactive element. */
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  button,
+  a,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
   :focus-visible {
-    outline: 2px solid var(--color-brand);
+    outline: 3px solid rgba(229, 71, 37, 0.42);
     outline-offset: 2px;
-    border-radius: 4px;
   }
-
   ::selection {
-    background: var(--color-brand-soft);
+    background: #f4d9ce;
   }
 }
 
 @layer components {
+  /* Paper & Press card with the live dot texture. */
+  .app-surface {
+    position: relative;
+    isolation: isolate;
+    background: var(--card-stock, #fdfbf4);
+    border: 1px solid var(--hairline, rgb(28 24 20 / 0.14));
+    border-radius: 16px;
+    box-shadow: var(--shadow-paper);
+  }
+  .app-surface::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: -1;
+    opacity: 0.5;
+    background-image: radial-gradient(rgb(28 24 20 / 0.045) 1px, transparent 1px);
+    background-size: 3px 3px;
+  }
+  .app-surface-success {
+    border-color: rgb(54 122 98 / 0.55);
+    background: #eaf6ee;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.75), 0 12px 28px -14px rgb(24 107 67 / 0.28);
+  }
+  .app-surface-danger {
+    border-color: rgb(185 75 75 / 0.45);
+    background: #f7e9e7;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.75), 0 12px 28px -14px rgb(185 75 75 / 0.28);
+  }
+  a.app-surface,
+  button.app-surface {
+    transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
+  }
+  a.app-surface:hover,
+  button.app-surface:hover {
+    transform: translateY(-1px);
+    border-color: rgb(28 24 20 / 0.24);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.75), 0 2px 0 rgb(28 24 20 / 0.06), 0 16px 30px -14px rgb(28 24 20 / 0.32);
+  }
+  a.app-surface:active,
+  button.app-surface:active {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 0 rgb(28 24 20 / 0.08);
+  }
+
+  /* Buttons: the live .btn system. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-btn, 0.75rem);
+    padding: 12px 20px;
+    min-height: 44px;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease, border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+    filter: none;
+  }
+  .btn-primary {
+    color: #fffdfc;
+    border: 1.5px solid #d64225;
+    background: #d64225;
+    box-shadow: var(--shadow-orange);
+    text-shadow: 0 1px 0 rgb(120 32 16 / 0.25);
+  }
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(0.95);
+    transform: translateY(-1px);
+  }
+  .btn-primary:active:not(:disabled) {
+    transform: translateY(1px) scale(0.99);
+    box-shadow: var(--shadow-orange-pressed);
+    filter: brightness(0.9);
+  }
+  .btn-secondary {
+    color: var(--ink, #1c1814);
+    border: 1px solid var(--strong-line, rgb(28 24 20 / 0.32));
+    background: linear-gradient(180deg, #fffdf8 0%, #f1eadb 100%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), 0 2px 0 rgb(28 24 20 / 0.10), 0 7px 12px -8px rgb(28 24 20 / 0.28);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    border-color: #d64225;
+    color: #a8301a;
+    transform: translateY(-1px);
+  }
+  .btn-secondary:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: var(--shadow-pressed);
+  }
+  .btn-cta {
+    min-height: 52px;
+    font-size: 15px;
+    border-radius: 14px;
+  }
+  .btn-danger {
+    color: #9a3f3f;
+    background: #fff8f7;
+    border: 1px solid #eacbca;
+    box-shadow: var(--shadow-raised);
+  }
+  .btn-danger:hover:not(:disabled) {
+    border-color: #b94b4b;
+    box-shadow: var(--shadow-raised-strong);
+    transform: translateY(-1px);
+  }
+
+  /* Fields, labels, status pills. */
+  .field {
+    width: 100%;
+    border: 1px solid var(--hairline, rgb(28 24 20 / 0.14));
+    border-radius: 12px;
+    background: #fbf9f3;
+    color: var(--copy, #252b2e);
+    padding: 0.72rem 0.82rem;
+    min-height: 44px;
+    outline: none;
+    box-shadow: inset 0 1px 2px rgb(28 24 20 / 0.08);
+  }
+  .field::placeholder {
+    color: var(--muted-2, #8b857a);
+  }
+  .field:focus {
+    border-color: #d64225;
+    box-shadow: inset 0 1px 2px rgb(28 24 20 / 0.06), 0 0 0 3px rgb(229 71 37 / 0.16);
+  }
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    border-radius: 6px;
+    border: 1px solid currentColor;
+    padding: 0.3rem 0.55rem;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    font-weight: 750;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6);
+  }
+  .status::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .status-green { color: #2d6a53; background: #e8f2ed; border-color: rgb(54 122 98 / 0.45); }
+  .status-amber { color: #8a5a22; background: #f8efdf; border-color: rgb(183 121 50 / 0.5); }
+  .status-red { color: #a34747; background: #f7e9e7; border-color: rgb(185 75 75 / 0.45); }
+  .status-neutral { color: #4f5b60; background: #eeefed; border-color: rgb(79 91 96 / 0.35); }
+  .status-blue { color: #3d6170; background: #eaf1f3; border-color: rgb(61 97 112 / 0.4); }
+
+  /* Kicker, titles, layout helpers. */
   .container-page {
     width: 100%;
-    max-width: 1200px;
+    max-width: 1240px;
     margin-inline: auto;
-    padding-inline: 1rem;
+    padding-inline: 1.25rem;
   }
   @media (min-width: 640px) {
-    .container-page {
-      padding-inline: 1.5rem;
-    }
-  }
-  @media (min-width: 1024px) {
     .container-page {
       padding-inline: 2rem;
     }
   }
-
+  .kicker {
+    color: #a8301a;
+    font-size: 0.72rem;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .page-title {
+    color: #172b36;
+    font-size: clamp(1.55rem, 2.2vw, 2.12rem);
+    line-height: 1.15;
+    letter-spacing: -0.04em;
+    font-weight: 720;
+  }
+  .page-subtitle {
+    color: #736e7a;
+    font-size: 0.93rem;
+    line-height: 1.55;
+    margin-top: 0.42rem;
+  }
   .eyebrow {
     font-size: 10.5px;
     font-weight: 700;
@@ -149,13 +382,160 @@
     letter-spacing: 0.6px;
     color: var(--color-muted);
   }
-
   .label-caps {
-    font-size: 10.5px;
+    color: var(--ink-2, #565043);
+    font-size: 0.78rem;
     font-weight: 700;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: var(--color-muted);
+    margin-bottom: 0.42rem;
+  }
+  .mini-label {
+    color: var(--ink-2, #565043);
+    text-transform: uppercase;
+    letter-spacing: 0.11em;
+    font-size: 0.68rem;
+    font-weight: 750;
+  }
+  .perforation {
+    border: 0;
+    border-top: 1.5px dashed rgb(28 24 20 / 0.22);
+    height: 0;
+  }
+  .paper-sheet {
+    background: var(--card-stock, #fdfbf4);
+    border: 1px solid var(--hairline, rgb(28 24 20 / 0.14));
+    border-radius: 20px;
+    box-shadow: var(--shadow-sheet);
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Pressed-paper active tab with the live accent bar. */
+  .nav-tab-active {
+    background: linear-gradient(180deg, #2b4150 0%, #22374a 100%);
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.06);
+    position: relative;
+  }
+  .nav-tab-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    border-radius: 3px 0 0 3px;
+    background: #d64225;
+  }
+
+  /* Chips (calculator controls, live recipe). */
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid rgb(28 24 20 / 0.32);
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fffdf8 0%, #f1eadb 100%);
+    color: var(--ink-2, #565043);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), 0 2px 0 rgb(28 24 20 / 0.10), 0 7px 12px -8px rgb(28 24 20 / 0.28);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 160ms ease, box-shadow 160ms ease, color 160ms ease, background 160ms ease, border-color 160ms ease;
+  }
+  .chip:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .chip:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: var(--shadow-pressed);
+  }
+  .chip.is-selected {
+    border-color: #d64225;
+    background: #d64225;
+    color: #fff;
+    box-shadow: var(--shadow-orange), inset 0 -1px 0 rgb(120 32 16 / 0.25);
+    text-shadow: 0 1px 0 rgb(120 32 16 / 0.25);
+  }
+  .chip:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+  }
+
+  /* Icon tiles and badges from the live neu system. */
+  .neu-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #fffdf8, #ece7db);
+    color: var(--neu-muted, #736e7a);
+    box-shadow: var(--neu-shadow-raised);
+  }
+  .neu-icon--orange { background: #f07822; color: #fff; }
+  .neu-icon--charcoal { background: #2b2e34; color: #f07822; }
+  .neu-icon--blue { background: #2f6fed; color: #fff; }
+  .neu-icon--green { background: #27945d; color: #fff; }
+  .neu-icon--red { background: #d94b4b; color: #fff; }
+  .neu-icon--purple { background: #8060d3; color: #fff; }
+  .neu-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 9px;
+    background: #eef0f3;
+    color: var(--neu-text, #252b2e);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .neu-badge--orange { background: #f07822; color: #fff; }
+  .neu-badge--charcoal { background: #24272b; color: #fff; }
+  .neu-badge--blue { background: #2f6fed; color: #fff; }
+  .neu-badge--green { background: #27945d; color: #fff; }
+  .neu-badge--red { background: #d94b4b; color: #fff; }
+
+  /* Live pulse pill for "live" states. */
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid rgb(47 191 113 / 0.35);
+    border-radius: 8px;
+    background: #e8f5ec;
+    color: #186b43;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .pulse-dot {
+    display: inline-block;
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: #2fbf71;
+    box-shadow: 0 0 0 3px rgb(47 191 113 / 0.16);
   }
 }
 
@@ -163,15 +543,4 @@
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line-2) transparent;
-}
-*::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-*::-webkit-scrollbar-thumb {
-  background: var(--color-line-2);
-  border-radius: 8px;
-}
-*::-webkit-scrollbar-track {
-  background: transparent;
 }

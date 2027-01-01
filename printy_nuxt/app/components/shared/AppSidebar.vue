@@ -15,10 +15,6 @@ const unread = computed(() => notifications.unreadCount)
 function isActive(item: { to: string; exact?: boolean }) {
   return item.exact ? route.path === item.to : route.path.startsWith(item.to)
 }
-
-const badges: Record<string, number> = {
-  Messages: 10,
-}
 </script>
 
 <template>
@@ -45,13 +41,13 @@ const badges: Record<string, number> = {
             : 'text-ink-2 hover:bg-surface-2',
         ]"
       >
-        <span class="w-5 text-center text-base" aria-hidden="true">{{ item.icon }}</span>
+        <span class="w-5 text-center text-base" aria-hidden="true"><AppIcon :name="item.icon" :size="16" /></span>
         <span class="flex-1">{{ item.label }}</span>
         <span
-          v-if="(badges[item.label] ?? 0) + (item.label === 'Notifications' ? unread : 0) > 0"
-          class="rounded-chip bg-brand px-1.5 py-0.5 text-[10px] font-bold text-white"
+          v-if="(item.badge ?? 0) + (item.label === 'Notifications' ? unread : 0) > 0"
+          class="neu-badge--orange px-1.5 py-0.5 text-[10px] font-bold text-white"
         >
-          {{ badges[item.label] ?? 0 }}
+          {{ (item.badge ?? 0) + (item.label === 'Notifications' ? unread : 0) }}
         </span>
       </NuxtLink>
     </nav>

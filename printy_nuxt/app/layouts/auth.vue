@@ -12,12 +12,14 @@
           <img src="/logo-mark.svg" alt="" class="h-9 w-9" />
           <span class="text-xl font-bold tracking-tight">Printy</span>
         </div>
-        <h1 class="mt-16 max-w-md text-2xl font-bold leading-snug">
-          Managed printing in Kenya. One Job Ticket from request to handover.
+        <p class="kicker">Managed printing in Kenya</p>
+        <h1 class="mt-4 max-w-md text-3xl font-semibold leading-tight tracking-[-.03em]">
+          Where's my job? Never call again.
         </h1>
         <p class="mt-4 max-w-md text-sm text-surface/70">
-          Your quote, payment, artwork, production and delivery — connected, with
-          one reference and one conversation.
+          Get a clear quotation, work with a dedicated print manager and follow your
+          order from requirements to handover. Printy holds your payment in custody
+          and releases payouts only after the job is completed, or a dispute is decided.
         </p>
         <ol class="mt-8 flex flex-wrap gap-2">
           <li

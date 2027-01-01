@@ -1,6 +1,14 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import tailwindcss from '@tailwindcss/vite'
 
+// NUXT_PUBLIC_API_BASE_URL is the name the previous printy_ui app used; both are accepted.
+const publicApiBase = process.env.NUXT_PUBLIC_API_BASE || process.env.NUXT_PUBLIC_API_BASE_URL || ''
+
+// A static build has no server to proxy through, so it needs to know where printy_api is.
+if (process.argv.includes('generate') && !publicApiBase) {
+  throw new Error('Set NUXT_PUBLIC_API_BASE (for example https://api.printy.ke/api) before building the static site.')
+}
+
 export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
   devtools: { enabled: false },
@@ -17,6 +25,7 @@ export default defineNuxtConfig({
   // Host header in development only. Production serves are configured by the
   // deployment's own reverse proxy.
   devServer: {
+    host: '0.0.0.0',
     allowedHosts: true,
   },
 
@@ -27,7 +36,7 @@ export default defineNuxtConfig({
       // Static builds: absolute API origin the browser calls directly.
       // Leave empty to use the relative /api path (proxied by Nitro in dev,
       // or by the deployment's reverse proxy in production).
-      apiBase: process.env.NUXT_PUBLIC_API_BASE || '',
+      apiBase: publicApiBase,
       siteName: 'Printy',
     },
   },
@@ -41,6 +50,24 @@ export default defineNuxtConfig({
         changeOrigin: true,
       },
     },
+    // Static deploy (`nuxt generate`): the public pages are prerendered;
+    // signed-in areas have nothing to prerender and are served from 200.html.
+    prerender: {
+      routes: ['/terms', '/privacy', '/help', '/legal'],
+      ignore: ['/buyer', '/manager', '/printer', '/admin', '/auth', '/onboarding', '/settings', '/api'],
+    },
+  },
+
+  // Signed-in areas depend on the browser's session cookie, so they render
+  // client-side (the static host serves their shell from 200.html).
+  routeRules: {
+    '/buyer/**': { ssr: false },
+    '/manager/**': { ssr: false },
+    '/printer/**': { ssr: false },
+    '/admin/**': { ssr: false },
+    '/auth/**': { ssr: false },
+    '/settings/**': { ssr: false },
+    '/onboarding': { ssr: false },
   },
 
   vite: {

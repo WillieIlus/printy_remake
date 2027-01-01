@@ -35,7 +35,7 @@ function isActive(to: string, exact?: boolean) {
           ]"
           @click="open = false"
         >
-          <span class="w-5 text-center" aria-hidden="true">{{ item.icon }}</span>
+          <span class="w-5 text-center" aria-hidden="true"><AppIcon :name="item.icon" :size="16" /></span>
           {{ item.label }}
         </NuxtLink>
       </nav>

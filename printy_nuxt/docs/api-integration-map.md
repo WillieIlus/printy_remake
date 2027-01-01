@@ -116,6 +116,12 @@ payment capture beyond the STK push/query pair; no courier booking endpoints;
 no user suspend/restrict (does not exist server-side); the handover code is
 never requested from any GET.
 
+## Public site
+
+| Endpoint | Used by | Notes |
+| --- | --- | --- |
+| `GET /public/stats/` | `pages/index.vue` (landing) | AllowAny (`workflow_views.py:1828`), returns `{print_managers, print_shops, jobs_completed}`; fetched client-side in `onMounted`, counters render only when a count is > 0. |
+
 ## Error handling
 
 `useApi` normalises failures into `ApiError { status, code, message, fields }`;
