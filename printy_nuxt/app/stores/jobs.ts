@@ -1,0 +1,460 @@
+import { defineStore } from 'pinia'
+import type {
+  ArtworkWorkflow,
+  CanonicalStage,
+  JobEvent,
+  JobStatus,
+  JobTicket,
+  Message,
+  NextAction,
+  Paginated,
+  PublicUser,
+  Quote,
+  Role,
+  StageProgress,
+} from '~/types'
+
+interface JobsState {
+  items: JobTicket[]
+  current: JobTicket | null
+  /** Numeric ManagedJob id behind the current ticket — drives all write paths. */
+  jobId: number | null
+  quoteRequestId: number | null
+  ticketReference: string | null
+  nextAction: NextAction | null
+  events: JobEvent[]
+  messages: Message[]
+  loading: boolean
+  loadingCurrent: boolean
+  error: string | null
+  actionError: string | null
+  actionInProgress: boolean
+}
+
+type Raw = Record<string, unknown>
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : value == null ? fallback : String(value)
+}
+
+function mapStageState(state: string): StageProgress['state'] {
+  if (state === 'done') return 'complete'
+  if (state === 'current') return 'in_progress'
+  if (state === 'blocked') return 'blocked'
+  return 'not_started'
+}
+
+function normalisePerson(value: unknown, fallbackRole: Role): PublicUser | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Raw
+  const name = str(raw.name ?? raw.full_name ?? raw.public_display_name)
+  const first = str(raw.first_name) || name.split(' ')[0] || ''
+  const last = str(raw.last_name) || (name.includes(' ') ? name.slice(name.indexOf(' ') + 1) : '')
+  const shopName = str(raw.shop_name ?? raw.business_name) || (fallbackRole === 'printer' ? name : '')
+  return {
+    id: Number(raw.id ?? 0),
+    first_name: first || name || fallbackRole,
+    last_name: last,
+    role: (str(raw.role) as Role) || fallbackRole,
+    shop_name: shopName || null,
+  }
+}
+
+/** Map the server's quote-card item into the frontend Quote shape. */
+function normaliseQuoteItem(item: Raw | null): Quote | null {
+  if (!item) return null
+  const spec = (item.spec ?? {}) as Raw
+  const price = (item.price ?? null) as Raw | null
+  const clientTotal = price ? Number(price.amount ?? 0) : 0
+  return {
+    id: Number(item.legacy_id ?? 0),
+    reference: str(item.code),
+    legacy_type: str(item.legacy_type, 'request'),
+    status: (str(item.status, 'draft') as Quote['status']) ?? 'draft',
+    item: {
+      id: Number(item.legacy_id ?? 0),
+      product: str(spec.product, 'Print job'),
+      product_category: '',
+      quantity: Number(spec.quantity ?? 0),
+      size: null,
+      paper: null,
+      gsm: null,
+      colour: null,
+      sides: null,
+      finishing: [],
+      unit_price: clientTotal,
+      total: clientTotal,
+    },
+    // Buyer-facing money: the single client total. No shop prices, markup or
+    // Printy fee exist in this payload — the API never serialises them here.
+    financials: {
+      currency: str(price?.currency, 'KES'),
+      subtotal: clientTotal,
+      printy_fee: 0,
+      delivery_fee: 0,
+      client_total: clientTotal,
+    },
+    speed_tier: '',
+    due_date: null,
+    markup_percent: null,
+    sent_at: null,
+    accepted_at: null,
+    expires_at: null,
+    manager: null,
+    printer: null,
+    share_token: null,
+  }
+}
+
+function normaliseThreadItem(item: Raw): Message {
+  const actor = (item.actor ?? {}) as Raw
+  const name = str(actor.name, 'Printy')
+  const body = str(item.body) || str(item.title)
+  const metadata = (item.metadata ?? {}) as Raw
+  const fileUrl = metadata.file_url ?? metadata.download_url ?? null
+  return {
+    id: str(item.id),
+    conversation: 'ticket',
+    sender: {
+      id: Number(actor.id ?? 0),
+      first_name: name,
+      last_name: '',
+      role: (str(actor.role) as Role) || 'system',
+    },
+    sender_role: (str(actor.role) as Role) || 'system',
+    body,
+    attachments: fileUrl
+      ? [
+          {
+            id: Number(item.id ?? 0),
+            name: str(metadata.file_name ?? metadata.title, 'Attachment'),
+            url: String(fileUrl),
+            content_type: str(metadata.content_type ?? ''),
+            size_bytes: metadata.size ? Number(metadata.size) : 0,
+          },
+        ]
+      : [],
+    sent_at: str(item.at),
+    read_at: null,
+    kind: str(item.type, 'message'),
+  }
+}
+
+function normaliseTimelineEvent(item: Raw): JobEvent {
+  const payload = (item.payload ?? {}) as Raw
+  const label = str(payload.label ?? payload.title ?? payload.summary) || str(item.event_type)
+  const detail =
+    str(payload.detail ?? payload.note ?? payload.reason ?? payload.description) || null
+  return {
+    id: Number(item.id ?? 0),
+    occurred_at: str(item.created_at),
+    actor: item.actor_name
+      ? { id: Number(item.actor_user_id ?? 0), first_name: str(item.actor_name), last_name: '', role: 'system' }
+      : null,
+    actor_role: (str(item.actor_role) as Role) || null,
+    event: str(item.event_type),
+    label,
+    detail,
+    stage: 'quote',
+  }
+}
+
+/** Exported for unit tests — normalises the three payload shapes defensively. */
+export function normaliseTicket(raw: Raw): JobTicket {
+  // Shape 1 — the ticket view wrapper: {ticket, reference, card, quote, thread,
+  // timeline, job_id, ...}. Shape 2 — a ManagedJobSerializer list row with an
+  // embedded `ticket` block. Shape 3 — a legacy flat card.
+  const ticketBlock = (raw.ticket ?? null) as Raw | null
+  const flat = ((raw.card ?? raw) as Raw) ?? {}
+  const stageSource = ticketBlock ?? flat
+
+  const reference =
+    str(raw.reference) ||
+    str(raw.ticket_reference) ||
+    str(flat.quote_request_reference) ||
+    str(flat.reference) ||
+    str(flat.managed_reference) ||
+    str(flat.job_reference) ||
+    str(flat.job_code) ||
+    str(flat.code)
+
+  const stagesRaw = (stageSource.stages ?? []) as Raw[]
+  const overallPercent = Number((stageSource.progress as Raw | undefined)?.percent ?? 0)
+  const stages: StageProgress[] = stagesRaw.map((s) => {
+    const state = mapStageState(str(s.state))
+    const seconds = Number(s.duration_seconds ?? 0)
+    return {
+      key: (str(s.key) as CanonicalStage) ?? 'quote',
+      label: str(s.label) || str(s.key),
+      state,
+      percent: state === 'complete' ? 100 : state === 'in_progress' ? overallPercent : 0,
+      summary: null,
+      time_taken: seconds > 0 ? `${Math.max(1, Math.round(seconds / 60))} min` : null,
+      estimated_remaining: null,
+      started_at: str(s.entered_at) || null,
+      expected_completion: null,
+      current_activity: null,
+      next_activity: null,
+      activities: [],
+    }
+  })
+
+  const actionRaw = (stageSource.next_action ?? null) as Raw | null
+  const owner = (stageSource.owner ?? null) as Raw | null
+  const nextAction: NextAction | null = actionRaw
+    ? {
+        key: str(actionRaw.code ?? actionRaw.key ?? 'none'),
+        label: str(actionRaw.label ?? 'No action needed'),
+        actor: (str(actionRaw.actor ?? owner?.role) as NextAction['actor']) ?? 'buyer',
+        method: 'POST',
+        href: str(actionRaw.target) || null,
+        disabled: ['none', ''].includes(str(actionRaw.code ?? actionRaw.key ?? 'none')),
+        reason: null,
+      }
+    : null
+
+  const workflowPayload = (flat.artwork_workflow ?? null) as Raw | null
+  const artwork: ArtworkWorkflow | null = workflowPayload
+    ? {
+        buyer_declaration: str(workflowPayload.source) === 'manager_holds' ? 'manager_has_it' : 'upload_now',
+        manager_possession: str(workflowPayload.claim_state) === 'accepted' ? 'confirmed' : 'unknown',
+        versions: [],
+        active_version: null,
+        handover: {
+          uploaded_by: workflowPayload.file_present
+            ? {
+                id: 0,
+                first_name: str(workflowPayload.source) === 'manager_holds' ? 'Manager' : 'Buyer',
+                last_name: '',
+                role: 'buyer',
+              }
+            : null,
+          manager_confirmed_at: str(workflowPayload.accepted_at) || null,
+          reviewed_by: workflowPayload.reviewed_by ? { id: Number(workflowPayload.reviewed_by), first_name: 'Manager', last_name: '', role: 'manager' } : null,
+          approved_by: null,
+          approved_version: workflowPayload.review_file_id ? Number(workflowPayload.review_file_id) : null,
+          sent_to_printer_at: str(workflowPayload.printer_acknowledged_at) || null,
+          printer_confirmed_at: str(workflowPayload.printer_acknowledged_at) || null,
+        },
+      }
+    : null
+
+  const quoteSpec = ((raw.quote as Raw | null)?.spec ?? {}) as Raw
+
+  return {
+    id: Number(raw.job_id ?? flat.job_id ?? flat.id ?? 0),
+    reference,
+    title: str(flat.title, 'Job Ticket'),
+    description: null,
+    // Tracked rows carry the workflow state in `state`, list rows in `status`.
+    status:
+      ((str(flat.status) || str(flat.state || 'draft')) as JobStatus) ?? 'draft',
+    quantity: Number(quoteSpec.quantity ?? flat.quantity ?? 0),
+    specifications: {
+      product: str(quoteSpec.product) || null,
+      summary: str(quoteSpec.summary) || null,
+    },
+    buyer: normalisePerson(flat.client ?? flat.buyer, 'buyer'),
+    manager: normalisePerson(flat.manager ?? flat.broker, 'manager'),
+    printer: normalisePerson(flat.printer ?? flat.assigned_shop, 'printer'),
+    quote: normaliseQuoteItem((raw.quote ?? null) as Raw | null),
+    payment: null,
+    artwork,
+    production: null,
+    delivery: {
+      method: null,
+      receiver: null,
+      tracking_ref: null,
+      notes: null,
+      dispatched_at: str(flat.delivered_at) || null,
+      delivered_at: str(flat.completed_at) || null,
+      handover_code: null,
+    },
+    stages,
+    current_stage: (str(stageSource.current_stage_key ?? flat.current_stage ?? 'quote') as CanonicalStage) ?? 'quote',
+    stage_percent: overallPercent,
+    responsible_party: str(owner?.label) || null,
+    next_action: nextAction,
+    due_date: str(stageSource.due_at) || str(flat.requested_deadline) || null,
+    created_at: str(flat.created_at),
+    updated_at: str(flat.updated_at),
+    links: null,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Store                                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Job Ticket store.
+ *
+ * Reads the canonical role-projected ticket endpoint
+ * `GET /tickets/<JT-reference>/`, whose payload carries the server-computed
+ * ticket projection, quote card, thread and timeline. Every stage and
+ * next-action comes from the server; the single write path is
+ * `POST /managed-jobs/<id>/actions/next/` with the server's own action code.
+ */
+export const useJobsStore = defineStore('jobs', {
+  state: (): JobsState => ({
+    items: [],
+    current: null,
+    jobId: null,
+    quoteRequestId: null,
+    ticketReference: null,
+    nextAction: null,
+    events: [],
+    messages: [],
+    loading: false,
+    loadingCurrent: false,
+    error: null,
+    actionError: null,
+    actionInProgress: false,
+  }),
+
+  getters: {
+    byId: (s) => (id: number) => s.items.find((j) => j.id === id) ?? null,
+    currentQuote: (s) => s.current?.quote ?? null,
+    openTickets: (s) => s.items.filter((j) => j.status !== 'completed'),
+  },
+
+  actions: {
+    async fetchList() {
+      this.loading = true
+      this.error = null
+      try {
+        const api = useApi()
+        const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/')
+        this.items = (Array.isArray(data) ? data : data.results).map((j) =>
+          normaliseTicket(j as unknown as Raw),
+        )
+      } catch (err) {
+        this.error = (err as { message?: string }).message ?? 'Could not load Job Tickets.'
+      } finally {
+        this.loading = false
+      }
+    },
+
+    async fetchTracked() {
+      this.loading = true
+      this.error = null
+      try {
+        const api = useApi()
+        const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/tracked/')
+        this.items = (Array.isArray(data) ? data : data.results).map((j) =>
+          normaliseTicket(j as unknown as Raw),
+        )
+      } catch (err) {
+        this.error = (err as { message?: string }).message ?? 'Could not load tracked jobs.'
+      } finally {
+        this.loading = false
+      }
+    },
+
+    /** Load the role-projected ticket, its quote card, thread and timeline. */
+    async fetchByReference(reference: string) {
+      this.loadingCurrent = true
+      this.error = null
+      this.current = null
+      this.ticketReference = reference
+      try {
+        const api = useApi()
+        const raw = await api.get<Raw>(`/tickets/${encodeURIComponent(reference)}/`)
+        this.current = normaliseTicket(raw)
+        this.jobId = this.current.id || null
+        this.quoteRequestId = Number(raw.quote_request_id ?? 0) || null
+        this.nextAction = this.current.next_action
+        this.events = ((raw.timeline ?? []) as Raw[]).map(normaliseTimelineEvent)
+        this.messages = ((raw.thread ?? []) as Raw[]).map(normaliseThreadItem)
+      } catch (err) {
+        this.error = (err as { message?: string }).message ?? 'Job Ticket not found.'
+      } finally {
+        this.loadingCurrent = false
+      }
+    },
+
+    /** Re-read the current ticket (after an action or a message). */
+    async refreshCurrent() {
+      if (!this.ticketReference) return
+      await this.fetchByReference(this.ticketReference)
+    },
+
+    /**
+     * Perform the single server-declared next action.
+     * `code` comes from the ticket's own next_action — never invented here.
+     * The backend validates the code against its resolver and rejects stale
+     * or replayed codes.
+     */
+    async performNextAction(code: string, note = '', extra: Record<string, unknown> = {}) {
+      if (!this.jobId) throw new Error('This Job Ticket has no production job yet.')
+      this.actionInProgress = true
+      this.actionError = null
+      try {
+        const api = useApi()
+        await api.post(`/managed-jobs/${this.jobId}/actions/next/`, {
+          code,
+          note,
+          ...extra,
+        })
+        await this.refreshCurrent()
+      } catch (err) {
+        this.actionError = (err as { message?: string }).message ?? 'Action failed.'
+        throw err
+      } finally {
+        this.actionInProgress = false
+      }
+    },
+
+    /** Post a message to the ticket conversation (server returns the bundle). */
+    async sendMessage(body: string, _file?: File | null) {
+      if (!this.jobId) throw new Error('This Job Ticket has no production job yet.')
+      const api = useApi()
+      await api.post(`/managed-jobs/${this.jobId}/messages/`, { body })
+      await this.refreshCurrent()
+    },
+
+    /** Initiate M-Pesa STK push — never treated as a completed payment. */
+    async initiatePayment(jobId: number, phone: string) {
+      const api = useApi()
+      return api.post(`/managed-jobs/${jobId}/payments/mpesa/stk-push/`, {
+        phone_number: phone,
+      })
+    },
+
+    async queryPayment(jobId: number) {
+      const api = useApi()
+      return api.post(`/managed-jobs/${jobId}/payments/mpesa/query/`)
+    },
+
+    async fetchArtworkWorkflow(jobId: number) {
+      const api = useApi()
+      return api.get(`/managed-jobs/${jobId}/artwork/workflow/`)
+    },
+
+    async respondArtworkConfirmation(jobId: number, approved: boolean, note?: string) {
+      const api = useApi()
+      return api.post(`/managed-jobs/${jobId}/artwork-confirmation/respond/`, {
+        approved,
+        note: note ?? null,
+      })
+    },
+
+    /** Buyer accepts a sent quote — the quote workflow, not a card action. */
+    async acceptQuote(quoteLegacyId: number, legacyType: string) {
+      const api = useApi()
+      if (legacyType !== 'quote') {
+        throw new Error('The manager has not sent a quote yet.')
+      }
+      return api.post(`/quotes/${quoteLegacyId}/accept/`)
+    },
+
+    async advanceAssignment(assignmentId: number, code: string, extra: Record<string, unknown> = {}) {
+      const api = useApi()
+      return api.post(`/job-assignments/${assignmentId}/advance/`, { code, ...extra })
+    },
+  },
+})

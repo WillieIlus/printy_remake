@@ -1,0 +1,7 @@
+# Google Drive staging area (downloaded source material, not app content)
+google_drive/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log

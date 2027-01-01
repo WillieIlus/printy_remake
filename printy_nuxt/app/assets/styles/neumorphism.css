@@ -1,0 +1,160 @@
+/*
+  Neumorphism — the LIVE printy.ke shadow system (Paper & Press + the shared
+  neu shell), transplanted verbatim from the shipped product. The old
+  cream/terracotta dual-shadow values are replaced by these; class names are
+  unchanged so every component keeps working.
+*/
+
+:root {
+  /* Paper primitives (buttons, cards, dialogs). */
+  --card-stock: #fdfbf4;
+  --paper: #f6f4ee;
+  --paper-2: #ece8de;
+  --hairline: rgb(28 24 20 / 0.14);
+  --strong-line: rgb(28 24 20 / 0.32);
+  --shadow-paper: inset 0 1px 0 rgb(255 255 255 / 0.75), 0 1px 0 rgb(28 24 20 / 0.08), 0 12px 28px -14px rgb(28 24 20 / 0.28);
+  --shadow-sheet: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 0 rgb(28 24 20 / 0.08), 0 28px 60px -22px rgb(28 24 20 / 0.45);
+  --shadow-raised: inset 0 1px 0 rgb(255 255 255 / 0.82), 0 1px 0 rgb(28 24 20 / 0.08), 0 10px 22px -12px rgb(28 24 20 / 0.28);
+  --shadow-raised-strong: inset 0 1px 0 rgb(255 255 255 / 0.85), 0 1px 0 rgb(28 24 20 / 0.10), 0 16px 32px -14px rgb(28 24 20 / 0.34);
+  --shadow-inset: inset 0 2px 4px rgb(28 24 20 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.75);
+  --shadow-pressed: inset 0 2px 5px rgb(28 24 20 / 0.22), 0 1px 0 rgb(255 255 255 / 0.65);
+  --shadow-orange: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 0 rgb(168 48 26 / 0.25), 0 10px 20px -10px rgb(229 71 37 / 0.70);
+  --shadow-orange-pressed: inset 0 2px 5px rgb(120 32 16 / 0.35), 0 1px 0 rgb(255 255 255 / 0.4);
+  --radius-btn: 0.75rem;
+
+  /* Shared neu tokens (rails, panes, chat shells, dashboards). */
+  --neu-canvas: #f6f4ee;
+  --neu-raised: #fdfbf4;
+  --neu-raised-2: #f4f0e8;
+  --neu-inset: #efebe3;
+  --neu-pane: #fdfbf4;
+  --neu-rail: #f4f0e8;
+  --neu-rule: rgb(28 24 20 / 0.12);
+  --neu-light: rgb(255 255 255 / 0.88);
+  --neu-dark: rgb(186 176 160 / 0.36);
+  --neu-text: #252b2e;
+  --neu-muted: #736e7a;
+  --neu-accent: #d64225;
+  --neu-accent-soft: rgb(214 66 37 / 0.16);
+  --neu-dark-surface: #24272b;
+  --neu-dark-line: #3a3d42;
+  --neu-radius-shell: 26px;
+  --neu-radius-card: 18px;
+  --neu-radius-item: 18px;
+  --neu-radius-input: 16px;
+  --neu-radius-pill: 999px;
+  --neu-shadow-raised: -6px -6px 14px var(--neu-light), 7px 9px 18px var(--neu-dark), inset 1px 1px 0 #fff;
+  --neu-shadow-raised-hover: -6px -6px 16px var(--neu-light), 9px 12px 22px var(--neu-dark), inset 1px 1px 0 #fff;
+  --neu-shadow-shell: -10px -10px 24px var(--neu-light), 14px 18px 34px -8px var(--neu-dark), inset 1px 1px 0 #fff;
+  --neu-shadow-inset: inset 3px 3px 7px rgb(186 176 160 / 0.34), inset -3px -3px 7px rgb(255 255 255 / 0.9);
+  --neu-shadow-pressed: inset 3px 3px 6px rgb(186 176 160 / 0.38), inset -2px -2px 5px rgb(255 255 255 / 0.8);
+}
+
+/* Raised surfaces (kept class names; live values). */
+.neu-raised {
+  /* One card tone — no gradient (the design's raised surfaces are flat). */
+  background: var(--card-stock);
+  border: 1px solid var(--neu-rule);
+  border-radius: 16px;
+  box-shadow: var(--neu-shadow-raised);
+}
+.neu-raised-sm {
+  background: var(--card-stock);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  box-shadow: var(--shadow-paper);
+}
+.neu-raised-lg {
+  background: var(--card-stock);
+  border: 1px solid var(--hairline);
+  border-radius: 20px;
+  box-shadow: var(--shadow-sheet);
+}
+
+/* Inset surfaces. */
+.neu-inset {
+  border: 1px solid var(--neu-rule);
+  background: var(--neu-inset);
+  border-radius: 12px;
+  box-shadow: var(--neu-shadow-inset);
+}
+.neu-inset-sm {
+  background: var(--neu-inset);
+  border-radius: 10px;
+  box-shadow: inset 2px 2px 5px rgb(186 176 160 / 0.30), inset -2px -2px 5px rgb(255 255 255 / 0.9);
+}
+
+/* Buttons. */
+.neu-btn {
+  background: var(--card-stock);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  box-shadow: var(--shadow-raised);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+.neu-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-raised-strong);
+  border-color: rgb(28 24 20 / 0.28);
+}
+.neu-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-pressed);
+}
+.neu-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+.neu-btn-brand {
+  color: #fffdfc;
+  border: 1.5px solid #d64225;
+  background: #d64225;
+  box-shadow: var(--shadow-orange);
+  text-shadow: 0 1px 0 rgb(120 32 16 / 0.25);
+}
+.neu-btn-brand:hover:not(:disabled) {
+  filter: brightness(0.95);
+  transform: translateY(-1px);
+}
+.neu-btn-brand:active:not(:disabled) {
+  transform: translateY(1px) scale(0.99);
+  box-shadow: var(--shadow-orange-pressed);
+  filter: brightness(0.9);
+}
+
+/* Progress tracks with the live orange fill gradient. */
+.neu-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: var(--neu-radius-pill);
+  background: var(--neu-inset);
+  box-shadow: var(--neu-shadow-inset);
+}
+.neu-track > * {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d64225, #f07822);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+.neu-track-sm {
+  height: 5px;
+}
+
+/* Dark rail variant for the workspace shell (live .neu-surface--dark). */
+.neu-dark {
+  background: var(--neu-dark-surface);
+  border-radius: 16px;
+  color: #f6f4ee;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 14px 30px -18px rgb(23 25 29 / 0.65);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neu-btn,
+  .neu-btn-brand {
+    transition: none !important;
+    transform: none !important;
+  }
+}
