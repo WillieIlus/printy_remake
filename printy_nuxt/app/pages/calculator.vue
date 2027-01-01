@@ -315,6 +315,21 @@ function guestSessionKey(): string {
 }
 
 async function submit() {
+  // Intake is buyer-only on the backend (IsBuyerActor): managers, printers and
+  // superusers get a clear explanation instead of a network 403.
+  if (auth.isAuthenticated && auth.activeRole && auth.activeRole !== 'buyer') {
+    const who: Record<string, string> = {
+      manager: 'a print manager',
+      printer: 'a print partner',
+      admin: 'a Printy admin',
+    }
+    const role = who[auth.activeRole] ?? auth.activeRole
+    submitError.value =
+      `Job Tickets are created from a buyer account. You are signed in as ${role} — ` +
+      'sign in with a buyer account to order printing.'
+    toasts.error('Buyer account required', submitError.value)
+    return
+  }
   submitting.value = true
   submitError.value = null
   try {
