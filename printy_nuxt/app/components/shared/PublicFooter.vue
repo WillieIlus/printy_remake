@@ -6,8 +6,9 @@
   <footer class="border-t border-line bg-[#fffdfa]">
     <div class="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 px-5 py-6 text-xs text-muted sm:px-8">
       <p>
-        <NuxtLink to="/" class="font-extrabold tracking-[.1em] text-ink">PRINTY</NuxtLink>
-        · Your printing, managed.
+        <NuxtLink to="/" class="flex items-center">
+          <img src="/logo.svg" alt="Printy — your printing, managed" class="h-5 w-auto" />
+        </NuxtLink>
       </p>
       <nav class="flex flex-wrap gap-4" aria-label="Footer">
         <NuxtLink to="/calculator">Calculator</NuxtLink>

@@ -9,8 +9,7 @@
     >
       <div>
         <div class="flex items-center gap-3">
-          <img src="/logo-mark.svg" alt="" class="h-9 w-9" />
-          <span class="text-xl font-bold tracking-tight">Printy</span>
+          <img src="/brand/logo-on-dark.svg" alt="Printy" class="h-8 w-auto" />
         </div>
         <p class="kicker">Managed printing in Kenya</p>
         <h1 class="mt-4 max-w-md text-3xl font-semibold leading-tight tracking-[-.03em]">
@@ -39,8 +38,7 @@
     <main class="flex items-center justify-center px-4 py-10 sm:px-8">
       <div class="w-full max-w-md">
         <NuxtLink to="/" class="mb-8 flex items-center gap-2 lg:hidden">
-          <img src="/logo-mark.svg" alt="" class="h-8 w-8" />
-          <span class="text-lg font-bold">Printy</span>
+          <img src="/logo.svg" alt="Printy" class="h-8 w-auto" />
         </NuxtLink>
         <slot />
       </div>

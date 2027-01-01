@@ -165,3 +165,41 @@ describe('normaliseTicket — ticket view wrapper', () => {
     expect(ticket.stages.find((s) => s.key === 'production')?.state).toBe('complete')
   })
 })
+
+describe('normaliseTicket — tracked-jobs row shape', () => {
+  it('maps job_code/state from GET /managed-jobs/tracked/ rows', () => {
+    const row = {
+      id: 1,
+      job_code: 'JT-0000-0008',
+      title: '100 business cards, 90×55 mm, double-sided, full colour',
+      state: 'delivered',
+      current_stage: 'Delivered',
+      current_stage_key: 'delivery',
+      stage_number: 6,
+      stage_count: 6,
+      stages: [
+        { key: 'payment_received', label: 'Payment received', state: 'done', started_at: '2026-12-26T06:53:37Z', completed_at: '2026-12-26T06:53:37Z' },
+        { key: 'delivery', label: 'Delivery', state: 'current', started_at: null, completed_at: null },
+      ],
+      ticket: {
+        current_stage_key: 'delivery',
+        stage_count: 5,
+        stage_index: 5,
+        stages: [
+          { key: 'quote', label: 'Quote', state: 'done', entered_at: '2027-01-01T06:53:37Z', exited_at: null, duration_seconds: null },
+          { key: 'payment', label: 'Payment', state: 'done', entered_at: null, exited_at: null, duration_seconds: null },
+          { key: 'delivery', label: 'Delivery', state: 'current', entered_at: null, exited_at: null, duration_seconds: null },
+        ],
+        progress: null,
+        owner: null,
+        next_action: null,
+        due_at: null,
+      },
+    }
+    const ticket = normaliseTicket(row)
+    expect(ticket.reference).toBe('JT-0000-0008')
+    expect(ticket.status).toBe('delivered')
+    expect(ticket.current_stage).toBe('delivery')
+    expect(ticket.stages[0]?.state).toBe('complete')
+  })
+})

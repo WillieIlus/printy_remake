@@ -15,7 +15,8 @@ from accounts.models import User, UserProfile
 from inventory.models import Machine, Paper
 from pricing.choices import ChargeUnit, FinishingBillingBasis, FinishingSideMode
 from pricing.models import FinishingRate, PrintingRate
-from quotes.models import Quote, QuoteRequest
+from pricing.models import PlatformFeePolicy
+from quotes.models import Quote, QuoteFinancialSplit, QuoteRequest
 from quotes.choices import QuoteOfferStatus, QuoteStatus
 from jobs.models import ManagedJob
 from payments.models import Payment
@@ -136,6 +137,7 @@ amina = make_user(
     manager_speciality="Same-day business cards and flyers in Nairobi",
     manager_business_name="Otieno Print Management",
     manager_specialties=["business_card", "flyer", "booklet"],
+    max_concurrent_jobs=5,
     manager_areas=["Westlands", "Kilimani", "CBD"],
     manager_years_in_print=6,
     manager_turnaround_hours=24,
@@ -152,7 +154,8 @@ joseph = make_user(
     manager_public_opt_in=True,
     manager_speciality="Large format and events printing, countrywide",
     manager_business_name="Kimani Print Coordination",
-    manager_specialties=["large_format", "label_sticker"],
+    manager_specialties=["business_card", "flyer", "large_format", "label_sticker"],
+    max_concurrent_jobs=5,
     manager_areas=["Westlands", "Karen"],
     manager_years_in_print=9,
     manager_turnaround_hours=48,
@@ -181,7 +184,11 @@ now = timezone.now()
 
 
 def job(title, client, manager, shop, status, payment, days, ref=None, receipt=None):
+    # Idempotent: a rerun of the seed never duplicates tickets.
+    if ref and ManagedJob.objects.filter(managed_reference=ref).exists():
+        return ManagedJob.objects.get(managed_reference=ref)
     quote_request = QuoteRequest.objects.create(
+        request_reference=ref,
         shop=shop,
         created_by=client,
         assigned_manager=manager,
@@ -217,9 +224,35 @@ def job(title, client, manager, shop, status, payment, days, ref=None, receipt=N
         status=status,
         payment_status=payment,
     )
+    policy, _ = PlatformFeePolicy.objects.get_or_create(
+        policy_version="printy-fees-v1",
+        defaults=dict(name="Default Printy Fee Policy", is_active=True),
+    )
+    QuoteFinancialSplit.objects.get_or_create(
+        quote=quote,
+        defaults=dict(
+            policy_used=policy,
+            production_cost=Decimal("500.00"),
+            manager_markup=Decimal("238.00"),
+            broker_client_price=Decimal("738.00"),
+            gross_margin=Decimal("238.00"),
+            printer_side_fee=Decimal("45.00"),
+            broker_margin_fee=Decimal("193.00"),
+            printy_fee=Decimal("45.00"),
+            fee_waived=False,
+            shop_payout=Decimal("500.00"),
+            broker_payout=Decimal("193.00"),
+            client_total=Decimal("738.00"),
+            max_allowed_client_price=Decimal("1107.00"),
+            applied_markup_multiple=Decimal("0.4760"),
+        ),
+    )
     if ref:
         job.managed_reference = ref
         job.save(update_fields=["managed_reference"])
+        if not job.source_quote_request.request_reference:
+            job.source_quote_request.request_reference = ref
+            job.source_quote_request.save(update_fields=["request_reference"])
     if receipt:
         Payment.objects.create(
             managed_job=job,
@@ -243,6 +276,53 @@ job("Label Stickers · Tictac 300", grace, joseph, kilele, "artwork_pending", "c
 job("Letterheads · Conqueror A4", mwangaza, amina, kilele, "awaiting_payment", "pending", 0, "JT-0000-0014", None)
 job("Large Format banner 3m", mwangaza, joseph, rift, "assigned", "pending", 0, "JT-0000-0015", None)
 
+print("== payouts ==")
+from jobs.models import ManagedJobPayout
+
+for ref, status, amount in (
+    ("JT-0000-0008", "released", "193.00"),
+    ("JT-0000-0009", "released", "193.00"),
+    ("JT-0000-0010", "released", "193.00"),
+    ("JT-0000-0012", "on_hold", "193.00"),
+):
+    j = ManagedJob.objects.get(managed_reference=ref)
+    if not ManagedJobPayout.objects.filter(managed_job=j, recipient=j.broker).exists():
+        ManagedJobPayout.objects.create(
+            managed_job=j, recipient=j.broker, recipient_role="broker",
+            amount=Decimal(amount), status=status,
+            release_reference="MP-2401" if status == "released" else "",
+        )
+for j in ManagedJob.objects.filter(assigned_shop__slug="rift-digital", status="completed"):
+    if not ManagedJobPayout.objects.filter(managed_job=j, recipient_role="printer").exists():
+        ManagedJobPayout.objects.create(
+            managed_job=j, recipient=j.assigned_shop.owner, recipient_role="printer",
+            amount=Decimal("500.00"), status="released", release_reference="MP-2402",
+        )
+j10 = ManagedJob.objects.get(managed_reference="JT-0000-0010")
+j10.payment_status = "released"
+j10.save(update_fields=["payment_status"])
+
+# One fresh pending request so the manager pricing -> prepare -> send flow is testable.
+if not QuoteRequest.objects.filter(request_reference="JT-0000-0016").exists():
+    qr = QuoteRequest.objects.create(
+        request_reference="JT-0000-0016",
+        shop=rift,
+        created_by=mwangaza,
+        assigned_manager=amina,
+        customer_name=mwangaza.name,
+        customer_email=mwangaza.email,
+        status=QuoteStatus.SUBMITTED,
+        request_snapshot={
+            "calculator_inputs": {
+                "product_type": "booklet",
+                "quantity": 200,
+                "finished_size": "A5",
+                "print_sides": "DUPLEX",
+                "color_mode": "COLOR",
+            },
+            "request_details": {"location": "Nairobi, Kilimani"},
+        },
+    )
 print("== summary ==")
 print("users:", User.objects.count())
 print("shops:", list(Shop.objects.values_list("name", flat=True)))

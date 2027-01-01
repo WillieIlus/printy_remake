@@ -48,8 +48,21 @@ Every backend endpoint this app calls, verified against
 | `GET /workflow/quote-requests/` · `GET /workflow/quote-requests/<id>/` | manager work queue, pricing | `QuoteRequestReadSerializer` shape |
 | `POST /intake/submit/` | buyer quote request | `{ title, selected_manager_public_id, manager_selection_mode, calculator_inputs_snapshot, request_details_snapshot }` → `{ intake_id, intake_reference, manager_name, already_submitted? }` |
 | `GET /intake/recommended-managers/` | quote request manager picker | requires auth; the public calculator uses `POST /public/recommended-managers/` instead |
-| `POST /partner/production-matches/` | manager pricing | body = calculator inputs → `{ results: PartnerProductionMatchResult[], pricing_snapshot }` |
-| `POST /pricing/quote-financials/preview/` | manager pricing | `{ production_cost, manager_markup }` → frozen split incl. `printy_fee`, `client_total`, payouts |
+| `POST /partner/production-matches/` | manager calculator sourcing | body = canonical calculator inputs **+ `calculator_context: "manager_dashboard"`, `intent: "source_production"`** (required route guards, `workflow_views.py:187`) → `{ results: PartnerProductionMatchResult[], pricing_snapshot }` |
+
+## Manager pricing (the live printy.ke flow, per assigned request)
+
+| Endpoint | Used by | Notes |
+| --- | --- | --- |
+| `GET /dashboard/partner/quotes/<id>/` | `/manager/pricing/[id]` | `{ quote }` — assigned request detail incl. `client_request.quantity`, `managed_job`, status |
+| `POST /dashboard/partner/quotes/<id>/shop-options/` | shop picker | `{}` → `results[]` with `shop_id, shop_name, shop_slug, can_produce, eligible, price_available, production_cost, printer_quoted_price, is_recommended, turnaround_label, preview_snapshot` |
+| `POST /dashboard/manager/quote-requests/<id>/preview-pricing/` | live split | `{ shop_id, markup_pct, specs }` → `breakdown` with `production_cost, printer_total, printy_fee, broker_payout, client_total, markup_amount, line_items[]` — the one authoritative response (no separate split call needed) |
+| `POST /dashboard/partner/quotes/<id>/prepare/` | freeze | `{ shop, pricing_snapshot: { currency, selected_shops: [{ id, slug, preview }] }, markup_pct, note }` |
+| `POST /dashboard/partner/quotes/<id>/send-to-client/` | send | `{}` or `{ speed_tier }` — the buyer's total lands on the Job Ticket |
+
+`GET /workflow/quote-requests/<id>/` is shop-side only (`can_manage_quotes`), so
+managers never call it; the pricing page resolves the request id from the ticket
+reference (`GET /tickets/<ref>/` → `quote_request_id`).
 | `POST /manager-quotes/` | manager send-quote | `{ shop, markup_pct, client_name, client_phone?, client_email?, send_now, pricing_snapshot? }` → record + `token`/`link`/`share_message` on first send |
 | `GET /manager-quotes/<id>/` | share page | record payload (`client_price`, `printer_price`, `markup_amount`, `printy_fee`, `status`, `next_step`) |
 | `POST /manager-quotes/<id>/revise/` | reserved revision path | |

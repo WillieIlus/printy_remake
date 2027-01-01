@@ -179,6 +179,7 @@ export function normaliseTicket(raw: Raw): JobTicket {
     str(flat.reference) ||
     str(flat.managed_reference) ||
     str(flat.job_reference) ||
+    str(flat.job_code) ||
     str(flat.code)
 
   const stagesRaw = (stageSource.stages ?? []) as Raw[]
@@ -249,7 +250,9 @@ export function normaliseTicket(raw: Raw): JobTicket {
     reference,
     title: str(flat.title, 'Job Ticket'),
     description: null,
-    status: (str(flat.status, 'draft') as JobStatus) ?? 'draft',
+    // Tracked rows carry the workflow state in `state`, list rows in `status`.
+    status:
+      ((str(flat.status) || str(flat.state || 'draft')) as JobStatus) ?? 'draft',
     quantity: Number(quoteSpec.quantity ?? flat.quantity ?? 0),
     specifications: {
       product: str(quoteSpec.product) || null,

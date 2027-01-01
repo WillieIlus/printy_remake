@@ -197,3 +197,26 @@ reversed in this file.
     to `/intake/submit/`. Guests hitting the auth wall at submit are routed to
     sign-in with a toast; nothing is invented — an unpriceable spec shows the
     server's `message`/`missing_fields` honestly.
+
+26. **Role workspaces were tested against the seeded live API; two real bugs fixed.**
+    Buyer/manager/printer endpoints were exercised with cookie-JWT sessions
+    (role headers) through the Nuxt proxy. (a) Tracked-jobs rows
+    (`GET /managed-jobs/tracked/`) carry `job_code` and `state`, which the
+    ticket normaliser never read — buyer job cards rendered without a
+    reference; the normaliser now reads `job_code` and falls back to `state`
+    (unit test added). (b) The manager pricing page used an invented flow
+    (`GET /workflow/quote-requests/<id>/` — shop-side only, 403 for managers
+    — plus `/partner/production-matches/` without its required
+    `calculator_context`/`intent` route guards). It now implements the live
+    printy.ke flow verified in the backend and the old app source:
+    `dashboard/partner/quotes/<id>/shop-options/` →
+    `dashboard/manager/quote-requests/<id>/preview-pricing/` (one authoritative
+    breakdown: production cost, Printy fee, manager payout, buyer total) →
+    `dashboard/partner/quotes/<id>/prepare/` → `send-to-client/`.
+
+27. **Brand wordmarks are images, not styled text.**
+    Everywhere the brand appears as a lockup (workspace header, auth panel,
+    auth mobile, public footer) the word "Printy" is now the real wordmark
+    image (`/logo.svg` on light surfaces, `/brand/logo-on-dark.svg` recolored
+    to paper-white text on the ink panel). Sentence-level mentions ("Sign in to
+    your Printy account") stay text.

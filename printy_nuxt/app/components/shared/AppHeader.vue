@@ -31,8 +31,7 @@ async function signOut() {
           ☰
         </button>
         <NuxtLink to="/" class="flex items-center gap-2">
-          <img src="/logo-mark.svg" alt="" class="h-8 w-8" />
-          <span class="text-lg font-bold tracking-tight">Printy</span>
+          <img src="/logo.svg" alt="Printy" class="h-8 w-auto" />
         </NuxtLink>
       </div>
 
