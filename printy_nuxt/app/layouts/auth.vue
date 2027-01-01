@@ -8,14 +8,14 @@
       class="relative hidden flex-col justify-between bg-ink p-10 text-surface lg:flex"
     >
       <div>
-        <div class="flex items-center gap-3">
-          <img src="/brand/logo-on-dark.svg" alt="Printy" class="h-8 w-auto" />
-        </div>
+        <img src="/brand/logo-on-dark.svg" alt="Printy" class="h-8 w-auto" />
+      </div>
+      <div class="max-w-md">
         <p class="kicker">Managed printing in Kenya</p>
-        <h1 class="mt-4 max-w-md text-3xl font-semibold leading-tight tracking-[-.03em]">
+        <h1 class="mt-4 text-3xl font-semibold leading-tight tracking-[-.03em]">
           One Job Ticket from request to handover.
         </h1>
-        <p class="mt-4 max-w-md text-sm text-surface/70">
+        <p class="mt-4 text-sm text-surface/70">
           Your quote, payment, artwork, production and delivery — connected, with one
           reference and one conversation.
         </p>
