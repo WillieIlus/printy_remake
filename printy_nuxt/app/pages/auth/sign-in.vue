@@ -47,7 +47,10 @@ async function submit() {
 
   const ok = await auth.signIn(identifier, password.value, method.value)
   if (ok) {
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
+    // Middleware sends ?redirect=, the guest calculator sends ?next= —
+    // accept both so post-sign-in returns land where the user came from.
+    const rawQuery = (route.query.redirect ?? route.query.next) as string | string[] | undefined
+    const redirect = typeof rawQuery === 'string' ? rawQuery : null
     await navigateTo(redirect || roleHome(auth.activeRole))
   }
 }

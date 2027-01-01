@@ -145,7 +145,9 @@ export function useApi() {
         }
         return (await client<T>(url, rest as FetchOptions<'json'>)) as T
       }
-      throw err
+      // Surface the normalised ApiError (friendly detail, status, field
+      // errors) instead of ofetch's raw "[POST] url: 403 Forbidden" line.
+      throw apiErr
     }
   }
 
