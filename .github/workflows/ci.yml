@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'printy_nuxt/**'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    paths:
+      - 'printy_nuxt/**'
+      - '.github/workflows/ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, unit tests and static build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: printy_nuxt
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: yarn
+          cache-dependency-path: printy_nuxt/yarn.lock
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Typecheck
+        run: yarn typecheck
+
+      - name: Unit tests
+        run: yarn test
+
+      # `yarn build` is `nuxt generate`; the config refuses to build a static
+      # bundle without the production API origin.
+      - name: Static build
+        run: yarn build
+        env:
+          NUXT_PUBLIC_API_BASE: https://api.printy.ke/api
+
+      - name: Verify SPA fallback was generated
+        run: test -f .output/public/200.html

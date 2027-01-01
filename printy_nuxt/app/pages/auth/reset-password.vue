@@ -7,8 +7,8 @@ import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 definePageMeta({ layout: 'auth', public: true })
 
 const route = useRoute()
-const uid = typeof route.query.uid === 'string' ? route.query.uid : ''
-const token = typeof route.query.token === 'string' ? route.query.token : ''
+// Reset emails link to /auth/reset-password?key=<opaque allauth key>.
+const key = typeof route.query.key === 'string' ? route.query.key : ''
 
 const password = ref('')
 const confirm = ref('')
@@ -18,6 +18,10 @@ const done = ref(false)
 
 async function submit() {
   error.value = null
+  if (!key) {
+    error.value = 'This reset link is incomplete. Request a new one.'
+    return
+  }
   if (password.value.length < 10) {
     error.value = 'Use at least 10 characters.'
     return
@@ -29,10 +33,11 @@ async function submit() {
   loading.value = true
   try {
     const auth = useAuthStore()
-    await auth.confirmPasswordReset(uid, token, password.value)
+    await auth.confirmPasswordReset(key, password.value)
     done.value = true
   } catch (err) {
-    error.value = (err as { message?: string }).message ?? 'This reset link is invalid or expired.'
+    const e = err as { data?: { detail?: string }; message?: string }
+    error.value = e?.data?.detail || e?.message || 'This reset link is invalid or expired.'
   } finally {
     loading.value = false
   }
@@ -50,7 +55,7 @@ async function submit() {
     </RaisedSurface>
 
     <template v-else>
-      <p v-if="!uid || !token" class="mt-2 text-sm text-danger">
+      <p v-if="!key" class="mt-2 text-sm text-danger">
         This reset link is incomplete. Request a new one.
       </p>
       <BaseErrorState v-if="error" class="mt-4" :title="'Could not reset'" :message="error" :retryable="false" />
@@ -63,7 +68,7 @@ async function submit() {
           autocomplete="new-password"
           required
         />
-        <BaseButton type="submit" variant="brand" size="lg" block :loading="loading" :disabled="!uid || !token">
+        <BaseButton type="submit" variant="brand" size="lg" block :loading="loading" :disabled="!key">
           Update password
         </BaseButton>
       </form>

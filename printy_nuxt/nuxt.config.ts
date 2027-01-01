@@ -59,7 +59,10 @@ export default defineNuxtConfig({
     // signed-in areas have nothing to prerender and are served from 200.html.
     prerender: {
       routes: ['/terms', '/privacy', '/help', '/legal'],
-      ignore: ['/buyer', '/manager', '/printer', '/admin', '/auth', '/onboarding', '/settings', '/api'],
+      // /notifications is a client-only legacy redirect into the protected
+      // buyer inbox; prerendering it would bake the anonymous sign-in redirect
+      // into a static meta-refresh file.
+      ignore: ['/buyer', '/manager', '/printer', '/admin', '/auth', '/onboarding', '/settings', '/notifications', '/api'],
     },
   },
 

@@ -10,7 +10,11 @@ import type { JobTicket } from '~/types'
 
 definePageMeta({ layout: 'default', public: true })
 
-const code = ref('')
+const route = useRoute()
+// Legacy /track/<CODE> links are redirected by the global middleware to
+// /track?code=<CODE>; prefill and run the lookup automatically.
+const initialCode = typeof route.query.code === 'string' ? route.query.code.trim() : ''
+const code = ref(initialCode)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const ticket = ref<JobTicket | null>(null)
@@ -34,6 +38,10 @@ async function search() {
     loading.value = false
   }
 }
+
+onMounted(() => {
+  if (initialCode) void search()
+})
 </script>
 
 <template>

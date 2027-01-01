@@ -1,0 +1,57 @@
+name: Deploy to DigitalOcean
+
+# Applies printy_nuxt/deploy/digitalocean-app.yaml to the printy-remake App
+# Platform app (id c8d0ede3-1496-473f-bb55-cbd090f9b742) and waits for the
+# deployment. Requires the DIGITALOCEAN_TOKEN secret.
+# If the secret is absent the job is skipped and DO's own GitHub push-to-deploy
+# (once the app spec points at printy_nuxt/) remains the deploy mechanism.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'printy_nuxt/**'
+      - '.github/workflows/deploy-digitalocean.yml'
+      - 'printy_nuxt/deploy/digitalocean-app.yaml'
+  workflow_dispatch:
+    inputs:
+      app_id:
+        description: 'DigitalOcean app id (optional; defaults to the DO_APP_ID variable, then the printy-remake app)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  # Never cancel a deployment halfway; queue newer runs instead.
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Apply App Spec and deploy printy-remake
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DIGITALOCEAN_TOKEN: ${{ secrets.DIGITALOCEAN_TOKEN }}
+      # Empty here is fine: deploy-do.sh resolves printy-remake and falls back
+      # to its known app id. Set vars.DO_APP_ID to override for another app.
+      DO_APP_ID: ${{ vars.DO_APP_ID || secrets.DO_APP_ID || github.event.inputs.app_id || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip when no DigitalOcean token is configured
+        if: env.DIGITALOCEAN_TOKEN == ''
+        run: |
+          echo "::notice title=Deploy skipped::DIGITALOCEAN_TOKEN secret is not set. Apply the one-time spec update in the DO dashboard (source_dir=printy_nuxt); native push-to-deploy then handles main. See printy_nuxt/deploy/README.md."
+
+      - name: Install doctl
+        if: env.DIGITALOCEAN_TOKEN != ''
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ env.DIGITALOCEAN_TOKEN }}
+
+      - name: Apply spec and wait for the deployment
+        if: env.DIGITALOCEAN_TOKEN != ''
+        run: bash printy_nuxt/deploy/deploy-do.sh

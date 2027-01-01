@@ -2,12 +2,20 @@
 # `yarn build` runs `nuxt generate`; the browser calls the API at NUXT_PUBLIC_API_BASE.
 # The Nuxt app lives in the printy_nuxt/ subdirectory of this repository.
 #
-# To move the existing printy-ui app over, copy only the keys under static_sites into its
-# App Spec (Settings -> App Spec -> Edit), and keep its current name and domains.
-name: printy-ui
+# Live app: name "printy-remake", id c8d0ede3-1496-473f-bb55-cbd090f9b742,
+# one static-site component also named "printy-remake", region fra, domains
+# printy.ke + www.printy.ke behind Cloudflare. (The older "printy-ui" app name
+# is obsolete; the DO response header x-do-app-origin is the component/origin
+# id, not the app id.)
+#
+# Apply/update with:
+#   doctl apps update c8d0ede3-1496-473f-bb55-cbd090f9b742 \
+#     --spec printy_nuxt/deploy/digitalocean-app.yaml
+# or run bash printy_nuxt/deploy/deploy-do.sh (resolves the app by name/id).
+name: printy-remake
 region: fra
 static_sites:
-  - name: printy-ui
+  - name: printy-remake
     github:
       repo: WillieIlus/printy_remake
       branch: main

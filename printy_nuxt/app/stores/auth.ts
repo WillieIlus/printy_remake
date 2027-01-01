@@ -121,12 +121,14 @@ export const useAuthStore = defineStore('auth', {
       await api.post('/auth/password-reset/', { email })
     },
 
-    async confirmPasswordReset(uid: string, token: string, password: string) {
+    // The backend's PasswordResetConfirmView accepts the allauth opaque key
+    // from the reset email link (/auth/reset-password?key=<uidb36-key>) and
+    // the new password as `password`.
+    async confirmPasswordReset(key: string, password: string) {
       const api = useApi()
       await api.post('/auth/password-reset/confirm/', {
-        uid,
-        token,
-        new_password: password,
+        key,
+        password,
       })
     },
 
