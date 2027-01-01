@@ -471,7 +471,7 @@ function managerSubtitle(manager: ManagerCardData): string {
               :key="product.value"
               type="button"
               :class="[
-                'group flex items-center gap-3 rounded-panel border p-3 text-left transition',
+                'group flex items-stretch gap-3 overflow-hidden rounded-panel border text-left transition',
                 form.product === product.value
                   ? 'border-brand bg-brand-soft shadow-[0_10px_20px_-12px_rgba(214,66,37,.45)]'
                   : 'border-line bg-surface hover:border-line-2',
@@ -481,10 +481,10 @@ function managerSubtitle(manager: ManagerCardData): string {
               <img
                 :src="product.image"
                 :alt="product.label"
-                class="h-[74px] w-[118px] flex-none rounded-card object-cover"
+                class="h-auto min-h-[74px] w-[118px] flex-none self-stretch object-cover"
                 loading="lazy"
               />
-              <span class="min-w-0">
+              <span class="min-w-0 flex-1 py-3 pr-3">
                 <span class="flex items-center gap-1.5 font-bold text-ink">
                   {{ product.label }}
                   <Check
@@ -688,7 +688,6 @@ function managerSubtitle(manager: ManagerCardData): string {
           <div class="mt-3">
             <BaseTextarea
               v-model="form.note"
-              label="Note for your manager"
               placeholder="Anything else your manager should know…"
               :rows="3"
             />

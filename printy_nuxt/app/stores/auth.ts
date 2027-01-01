@@ -71,8 +71,12 @@ export const useAuthStore = defineStore('auth', {
     isPrinter: (s) => normaliseRole(s.role) === 'printer',
     isAdmin: (s) => normaliseRole(s.role) === 'admin',
     accountStatus: (s): AccountStatus | null => s.user?.account_status ?? null,
-    fullName: (s) =>
-      s.user ? `${s.user.first_name} ${s.user.last_name}`.trim() : '',
+    fullName: (s) => {
+      if (!s.user) return ''
+      const joined = `${s.user.first_name ?? ''} ${s.user.last_name ?? ''}`.trim()
+      // Accounts signed up before/without first/last still carry `name`.
+      return joined || (s.user.name ?? '').trim()
+    },
     initials: (s) => {
       if (!s.user) return ''
       return `${s.user.first_name?.[0] ?? ''}${s.user.last_name?.[0] ?? ''}`.toUpperCase()
