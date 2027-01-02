@@ -365,6 +365,44 @@ export function normaliseTicket(raw: Raw): JobTicket {
  * does not offer its `/tickets/<numeric>/` fallback. Assignment-aware: backend
  * links also carry job-assignment IDs, not just managed-job/quote-request IDs.
  */
+/** Reference of the managed-job row whose own `id` is `id` (no cross-model ids). */
+export function managedRowReference(rows: Raw[], id: string): string | null {
+  const target = Number(id)
+  if (!/^\d+$/.test(id) || !Number.isFinite(target) || target <= 0) return null
+  const row = rows.find((r) => Number(r.id) === target)
+  if (!row) return null
+  const ref = str(row.ticket_reference) || str(row.reference) || str(row.code)
+  return ref || null
+}
+
+/**
+ * Buyer/manager list rows from the role serializers omit the reference and
+ * title. The card envelope (`/managed-jobs/<pk>/card/`, keyed by ManagedJob pk,
+ * so no cross-model id clash) carries `code` (a JT/QR/MJ reference the ticket
+ * endpoint accepts) and `title`. Fill those in, silently, per row.
+ */
+export async function enrichRowsMissingReference(rows: Raw[]): Promise<Raw[]> {
+  const missing = rows.filter(
+    (r) => Number(r.id) > 0 && !managedRowReference([r], String(r.id)),
+  )
+  if (!missing.length) return rows
+  const api = useApi()
+  await Promise.all(
+    missing.map(async (row) => {
+      try {
+        const card = await api.get<Raw>(`/managed-jobs/${Number(row.id)}/card/`, { silent: true })
+        const item = ((card.jobs as Raw[] | undefined)?.[0] ?? card) as Raw
+        const code = str(item.code)
+        if (code && !str(row.ticket_reference)) row.ticket_reference = code
+        if (!str(row.title) && str(item.title)) row.title = str(item.title)
+      } catch {
+        // Leave the row as-is: the card stays visible without a link.
+      }
+    }),
+  )
+  return rows
+}
+
 export function referenceFromId(rows: Raw[], id: string): string | null {
   const target = Number(id)
   if (!/^\d+$/.test(id) || !Number.isFinite(target) || target <= 0) return null
@@ -445,7 +483,9 @@ export const useJobsStore = defineStore('jobs', {
       try {
         const api = useApi()
         const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/')
-        lastManagedRows = (Array.isArray(data) ? data : data.results) as Raw[]
+        lastManagedRows = await enrichRowsMissingReference(
+          (Array.isArray(data) ? data : data.results) as Raw[],
+        )
         const rows = lastManagedRows.map((j) => normaliseTicket(j))
         this.items = await this.mergeBuyerQuoteRequests(
           await this.mergeManagerQuotePipeline(rows),
@@ -615,6 +655,11 @@ export const useJobsStore = defineStore('jobs', {
         const api = useApi()
         let endpointRef = reference.trim()
         const numeric = /^\d+$/.test(endpointRef)
+        // A bare number from a managed-job link is a ManagedJob id. Resolve it
+        // from the list we already hold before asking /tickets/<n>/, which
+        // would read the same number as a QuoteRequest id.
+        const knownRef = numeric ? managedRowReference(lastManagedRows, endpointRef) : null
+        if (knownRef) endpointRef = knownRef
         let raw: Raw
         try {
           // The API resolves numeric job / quote-request / assignment IDs via
