@@ -26,12 +26,32 @@ export interface ApiOptions {
 
 let refreshPromise: Promise<boolean> | null = null
 
+/** Production API origin: `printy.ke` does not proxy /api to Django. */
+const PRODUCTION_API_BASE = 'https://api.printy.ke/api'
+
+/**
+ * Browser API origin. The static bundle is supposed to bake in
+ * `NUXT_PUBLIC_API_BASE`, but DO's push-to-deploy can build without that env —
+ * in which case a relative `/api` hits `printy.ke/api/...` and 404s. Fall back
+ * to the production API origin on the live domains; keep `/api` locally so the
+ * dev proxy and first-party cookies still work.
+ */
+export function resolvePublicApiBase(configured: string, hostname: string): string {
+  if (configured) return configured.replace(/\/+$/, '')
+  if (hostname === 'printy.ke' || hostname === 'www.printy.ke') return PRODUCTION_API_BASE
+  return '/api'
+}
+
+export function publicApiBase(): string {
+  const configured = (useRuntimeConfig().public.apiBase as string) || ''
+  return resolvePublicApiBase(configured, import.meta.client ? window.location.hostname : '')
+}
+
 function resolveBase(): string {
-  const config = useRuntimeConfig()
-  const base = import.meta.server
-    ? (config.apiBase as string)
-    : ((config.public.apiBase as string) || '/api')
-  return base.replace(/\/+$/, '')
+  if (import.meta.server) {
+    return String(useRuntimeConfig().apiBase || PRODUCTION_API_BASE).replace(/\/+$/, '')
+  }
+  return publicApiBase()
 }
 
 function csrfToken(): string {
@@ -197,7 +217,7 @@ export function useApi() {
       role ?? ''
   }
 
-  const apiBase = config.public.apiBase || '/api'
+  const apiBase = publicApiBase()
 
   return { client, request, get, post, patch, put, del, upload, setRole, apiBase }
 }

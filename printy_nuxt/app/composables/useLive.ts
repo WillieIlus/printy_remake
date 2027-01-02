@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { publicApiBase } from '~/composables/useApi'
 
 /**
  * Live updates for the authenticated app (the old UI's speed pattern).
@@ -80,9 +81,7 @@ function tick(type: string) {
 
 function resolveStreamUrl(): string | null {
   if (!import.meta.client) return null
-  const config = useRuntimeConfig()
-  const base = (config.public.apiBase as string) || '/api'
-  return `${base.replace(/\/+$/, '')}/me/events/`
+  return `${publicApiBase()}/me/events/`
 }
 
 function startPolling() {
