@@ -719,7 +719,7 @@ export const useJobsStore = defineStore('jobs', {
       if (legacyType !== 'quote') {
         throw new Error('The manager has not sent a quote yet.')
       }
-      return api.post(`/quotes/${quoteLegacyId}/accept/`)
+      return api.post(`/client/responses/${quoteLegacyId}/accept/`)
     },
 
     async advanceAssignment(assignmentId: number, code: string, extra: Record<string, unknown> = {}) {
