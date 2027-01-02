@@ -1,9 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { JobTicket } from '~/types'
 import StatusBadge from '~/components/shared/StatusBadge.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
 
-defineProps<{ ticket: JobTicket; context?: 'buyer' | 'manager' | 'printer' | 'admin' }>()
+const props = defineProps<{ ticket: JobTicket; context?: 'buyer' | 'manager' | 'printer' | 'admin' }>()
+
+/** The design's compound header badge: "IN PRODUCTION · 40% COMPLETE". */
+const stageCaption = computed(() => {
+  const t = props.ticket
+  const label = t.current_stage.charAt(0).toUpperCase() + t.current_stage.slice(1)
+  if (t.status === 'completed') return 'ALL STAGES · COMPLETE'
+  const pct = t.stage_percent ? ` · ${t.stage_percent}% COMPLETE` : ''
+  return `${label.toUpperCase()}${pct}`
+})
 </script>
 
 <template>
@@ -24,6 +34,7 @@ defineProps<{ ticket: JobTicket; context?: 'buyer' | 'manager' | 'printer' | 'ad
       </div>
       <div class="flex flex-col items-end gap-2">
         <StatusBadge :status="ticket.status" />
+        <BaseBadge tone="neutral">{{ stageCaption }}</BaseBadge>
         <BaseBadge v-if="ticket.due_date" tone="neutral">
           Due {{ new Date(ticket.due_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }}
         </BaseBadge>

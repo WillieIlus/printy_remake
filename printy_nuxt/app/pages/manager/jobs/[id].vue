@@ -13,6 +13,7 @@ import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import JobTicketAction from '~/components/job-ticket/JobTicketAction.vue'
 import JobTicketTimeline from '~/components/job-ticket/JobTicketTimeline.vue'
 import DeliveryTracker from '~/components/artwork/DeliveryTracker.vue'
+import TicketPaymentStatus from '~/components/job-ticket/TicketPaymentStatus.vue'
 import ArtworkVersionHistory from '~/components/artwork/ArtworkVersionHistory.vue'
 import MessageThread from '~/components/messaging/MessageThread.vue'
 import MessageComposer from '~/components/messaging/MessageComposer.vue'
@@ -145,6 +146,31 @@ const handoverSteps = computed(() => {
         :loading="jobs.actionInProgress"
         @act="runAction(jobs.nextAction?.key ?? 'none')"
       />
+
+      <!-- Payment verification — informational only (screen 23) -->
+      <RaisedSurface
+        v-if="ticket.current_stage === 'payment' || ticket.payment"
+        class="p-4 sm:p-5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="label-caps mb-0">Payment verification</p>
+          <BaseBadge :tone="ticket.payment?.status === 'paid' ? 'success' : 'warning'">
+            {{ ticket.payment?.status === 'paid' ? 'PAYMENT CONFIRMED' : 'AWAITING BUYER PAYMENT' }}
+          </BaseBadge>
+        </div>
+        <p class="mt-2 text-xs text-ink-2">
+          You cannot mark this payment paid. Confirmation comes only from verified
+          M-Pesa / Printy payment records.
+        </p>
+        <div class="mt-4">
+          <TicketPaymentStatus context="manager" :ticket="ticket" />
+        </div>
+        <InsetSurface class="mt-4 p-3 text-[11px] text-ink-2">
+          Informational only: there is no manager &ldquo;mark as paid&rdquo; action on
+          this ticket. Once payment is verified the Payment stage completes and
+          production is released to the assigned printer.
+        </InsetSurface>
+      </RaisedSurface>
 
       <!-- Artwork handover -->
       <RaisedSurface class="p-4 sm:p-5">
