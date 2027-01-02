@@ -56,6 +56,8 @@ export interface RegistrationResult {
   verification_required: boolean
   resend_available: boolean
   activation_email_sent: boolean
+  /** Set to 'printer_applicant' for printer sign-ups (accounts/views.py). */
+  signup_intent?: string
 }
 
 /**
@@ -75,6 +77,17 @@ export const useAuthStore = defineStore('auth', {
     isAuthenticated: (s) => s.user !== null,
     currentUser: (s) => s.user,
     activeRole: (s): Role | null => normaliseRole(s.role) ?? normaliseRole(s.user?.role),
+    /** Roles the account actually holds (GET /auth/me/ `roles`), UI vocabulary. */
+    heldRoles: (s): Role[] => {
+      const raw = (s.user as unknown as { roles?: unknown } | null)?.roles
+      const mapped = Array.isArray(raw)
+        ? raw.map((value) => normaliseRole(String(value))).filter((r): r is Role => r !== null)
+        : []
+      const unique = [...new Set(mapped)]
+      if (unique.length) return unique
+      const active = normaliseRole(s.role) ?? normaliseRole(s.user?.role)
+      return active ? [active] : []
+    },
     isBuyer: (s) => normaliseRole(s.role) === 'buyer',
     isManager: (s) => normaliseRole(s.role) === 'manager',
     isPrinter: (s) => normaliseRole(s.role) === 'printer',
@@ -93,8 +106,31 @@ export const useAuthStore = defineStore('auth', {
   },
 
   actions: {
+    /**
+     * Select the active role. Roles the account does not hold are ignored, so the
+     * app never sends an X-Printy-Active-Role the backend will reject with 403.
+     * Before the session loads (no user yet) the value is accepted as-is.
+     */
     setRole(role: string | null) {
+      const next = normaliseRole(role)
+      if (next && this.user && this.heldRoles.length && !this.heldRoles.includes(next) && !this.heldRoles.includes('admin')) {
+        return
+      }
       this.role = role
+    },
+
+    /**
+     * Create the account's print shop (POST /shops/). The backend promotes the
+     * owner to the production role in the same request, so the session is
+     * refreshed afterwards.
+     */
+    async createShop(name: string) {
+      const api = useApi()
+      const shop = await api.post<{ id: number; name: string; slug: string }>('/shops/', {
+        name: name.trim(),
+      })
+      await this.fetchSession()
+      return shop
     },
 
     clearSession() {
@@ -111,9 +147,12 @@ export const useAuthStore = defineStore('auth', {
         // /auth/me/ is a flat payload whose `role` uses the backend
         // vocabulary (client/partner/production/super_admin) — normalise it
         // so every consumer (guards, menus, redirects) sees UI roles.
-        const data = await api.get<Partial<User> & { user?: User; role?: string; active_role?: string }>('/auth/me/')
+        const data = await api.get<Partial<User> & { user?: User; role?: string; active_role?: string; primary_role?: string }>('/auth/me/')
         this.user = (data.user ?? data) as User
-        this.role = normaliseRole(data.role ?? data.active_role ?? null)
+        // The selected role wins: a multi-role account must not be reset to its
+        // primary role on refresh. Fall back to the primary role only when no
+        // active role is returned.
+        this.role = normaliseRole(data.active_role ?? data.role ?? data.primary_role ?? null)
       } catch (err) {
         // 401 here simply means "no session yet" — not an error state.
         this.clearSession()

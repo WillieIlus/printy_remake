@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 import InsetSurface from '~/components/ui/InsetSurface.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
 import { useAuthStore } from '~/stores/auth'
 import { roleLabel } from '~/utils/navigation'
+import CreateShopForm from '~/components/shared/CreateShopForm.vue'
+import { readPendingPrinterApplicant, clearPendingPrinterApplicant, type PendingPrinterApplicant } from '~/utils/printerApplicant'
 
 definePageMeta({ layout: 'app', middleware: ['role'] })
 
@@ -34,8 +36,22 @@ const checklists = {
   system: [],
 }
 
-const role = computed(() => auth.activeRole ?? 'buyer')
-const steps = computed(() => checklists[role.value as keyof typeof checklists] ?? [])
+// No default role: a printer applicant (client account, no shop yet) must never
+// be shown buyer onboarding. The role is the account's active role, or none.
+const role = computed(() => auth.activeRole)
+const pending = ref<PendingPrinterApplicant | null>(null)
+onMounted(() => {
+  pending.value = readPendingPrinterApplicant()
+})
+// Applicant who signed up for a print shop but does not hold the printer role yet.
+const isPrinterApplicant = computed(() => !!pending.value && auth.activeRole !== 'printer')
+
+function onApplicantShopCreated() {
+  clearPendingPrinterApplicant()
+  pending.value = null
+  void navigateTo('/printer/shop')
+}
+const steps = computed(() => (role.value ? checklists[role.value] ?? [] : []))
 const done = computed(() => steps.value.filter((s) => s.done).length)
 </script>
 
@@ -45,12 +61,30 @@ const done = computed(() => steps.value.filter((s) => s.done).length)
     <h1 class="mt-1 text-2xl font-bold tracking-tight">
       Welcome, {{ auth.fullName || 'there' }}
     </h1>
-    <p class="mt-1.5 text-sm text-muted">
+    <p v-if="role" class="mt-1.5 text-sm text-muted">
       You are set up as a <span class="font-bold text-ink">{{ roleLabel(role) }}</span>.
       These are the first things to do.
     </p>
 
-    <RaisedSurface class="mt-6 p-5">
+    <RaisedSurface v-if="isPrinterApplicant" class="mt-6 p-5" data-testid="printer-applicant">
+      <p class="label-caps">Printer application</p>
+      <p class="mt-2 text-sm leading-6 text-ink-2">
+        Your account is set up for a print shop, but the shop is not created yet.
+        Create it to get the printer workspace. It stays private until Printy approves it.
+      </p>
+      <div class="mt-4">
+        <CreateShopForm :initial-name="pending?.shopName ?? ''" @created="onApplicantShopCreated" />
+      </div>
+    </RaisedSurface>
+
+    <RaisedSurface v-else-if="!role" class="mt-6 p-5">
+      <p class="text-sm text-ink-2">Sign in to see your onboarding steps.</p>
+      <div class="mt-4">
+        <BaseButton variant="brand" to="/auth/sign-in">Sign in</BaseButton>
+      </div>
+    </RaisedSurface>
+
+    <RaisedSurface v-else class="mt-6 p-5">
       <div class="flex items-center justify-between">
         <p class="label-caps">Getting started</p>
         <BaseBadge tone="brand">{{ done }} / {{ steps.length }}</BaseBadge>
@@ -73,7 +107,7 @@ const done = computed(() => steps.value.filter((s) => s.done).length)
     </RaisedSurface>
 
     <div class="mt-6 flex flex-wrap gap-3">
-      <BaseButton variant="brand" :to="`/${role}`">Go to my workspace</BaseButton>
+      <BaseButton v-if="role" variant="brand" :to="`/${role}`">Go to my workspace</BaseButton>
       <BaseButton to="/settings">Open account settings</BaseButton>
     </div>
   </div>

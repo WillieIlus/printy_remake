@@ -183,13 +183,19 @@ async function changePassword() {
 }
 
 const user = computed(() => auth.currentUser)
-const roleOptions = [
-  { value: 'buyer', label: 'Client (buyer)' },
-  { value: 'manager', label: 'Print manager' },
-  { value: 'printer', label: 'Print partner (shop)' },
-]
+const ROLE_LABELS: Record<string, string> = {
+  buyer: 'Client (buyer)',
+  manager: 'Print manager',
+  printer: 'Print partner (shop)',
+  admin: 'Administrator',
+}
+// Only the roles the account actually holds (GET /auth/me/ `roles`). Offering
+// others sends an active-role header the backend rejects.
+const roleOptions = computed(() =>
+  auth.heldRoles.map((role) => ({ value: role, label: ROLE_LABELS[role] ?? role })),
+)
 const activeRole = computed({
-  get: () => auth.activeRole ?? 'buyer',
+  get: () => auth.activeRole ?? auth.heldRoles[0] ?? 'buyer',
   set: (value: string) => auth.setRole(value),
 })
 </script>

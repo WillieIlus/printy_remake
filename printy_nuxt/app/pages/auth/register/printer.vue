@@ -6,6 +6,11 @@ import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import InsetSurface from '~/components/ui/InsetSurface.vue'
 import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 import { roleHome } from '~/utils/navigation'
+import {
+  clearPendingPrinterApplicant,
+  readPendingPrinterApplicant,
+  savePendingPrinterApplicant,
+} from '~/utils/printerApplicant'
 
 definePageMeta({ layout: 'auth', public: true })
 
@@ -30,6 +35,12 @@ const submitting = computed(() => auth.loading)
 const submitted = ref(false)
 const signedInUser = ref(false)
 const postSubmitNote = ref<string | null>(null)
+// Printer workspace only once the shop exists; otherwise resume on onboarding
+// (printer applicant state with a retry), never the buyer workspace.
+const nextHref = computed(() => {
+  if (!signedInUser.value) return '/auth/sign-in'
+  return auth.activeRole === 'printer' ? roleHome('printer') : '/onboarding'
+})
 
 const capabilityPreview = [
   'Digital printing',
@@ -60,7 +71,7 @@ function validate(): boolean {
 async function submit() {
   if (!validate()) return
   const [first_name, ...rest] = form.full_name.trim().split(/\s+/)
-  const ok = await auth.register(
+  const result = await auth.register(
     {
       first_name,
       last_name: rest.join(' ') || first_name,
@@ -71,24 +82,38 @@ async function submit() {
     },
     'printer',
   )
-  if (!ok) return
+  if (!result) return
   submitted.value = true
 
-  // Create the shop record (starts private until an admin approves it) and
-  // leave capability/rate setup to the shop dashboard, per the backend flow.
+  // The account is a client account until a shop exists (POST /shops/ promotes it
+  // to production). Keep the applicant intent and shop name in this browser, so
+  // a failed sign-in or shop step resumes on onboarding instead of the buyer
+  // workspace.
+  if (result.signup_intent === 'printer_applicant' || result.signup_intent === undefined) {
+    savePendingPrinterApplicant(form.shop_name, form.email)
+  }
+
   const signedIn = await auth.signIn(form.email, form.password).catch(() => false)
   signedInUser.value = signedIn
-  if (signedIn) {
-    try {
-      const api = useApi()
-      await api.post('/shops/', { name: form.shop_name })
-    } catch {
-      postSubmitNote.value =
-        'Your account is created, but the shop record could not be created yet. Open your shop dashboard to create it.'
-    }
-  } else {
+  if (!signedIn) {
+    postSubmitNote.value = result.verification_required
+      ? 'Verify your email address, then sign in. Your print shop is created right after you sign in.'
+      : 'Sign in to finish setting up your print shop.'
+    return
+  }
+  await finishShopCreation()
+}
+
+async function finishShopCreation() {
+  const pending = readPendingPrinterApplicant()
+  if (!pending) return
+  try {
+    await auth.createShop(pending.shopName)
+    clearPendingPrinterApplicant()
+    postSubmitNote.value = 'Your print shop is created. It stays private until Printy approves it.'
+  } catch {
     postSubmitNote.value =
-      'Verify your email address, then sign in and open your shop dashboard to create your shop record.'
+      'Your account is created, but your print shop could not be created yet. Open your printer application to retry.'
   }
 }
 </script>
@@ -108,8 +133,8 @@ async function submit() {
         buyers can see it — your shop stays private until it is approved.
       </p>
       <p v-if="postSubmitNote" class="mt-3 text-xs leading-5 text-muted">{{ postSubmitNote }}</p>
-      <BaseButton class="mt-4" variant="brand" :to="signedInUser ? roleHome('printer') : '/auth/sign-in'">
-        {{ signedInUser ? 'Open production workspace' : 'Sign in' }}
+      <BaseButton class="mt-4" variant="brand" :to="nextHref">
+        {{ !signedInUser ? 'Sign in' : auth.activeRole === 'printer' ? 'Open production workspace' : 'Continue setup' }}
       </BaseButton>
     </InsetSurface>
 

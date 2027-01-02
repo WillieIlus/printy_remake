@@ -8,6 +8,8 @@ import BaseSkeleton from '~/components/ui/BaseSkeleton.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import BaseEmptyState from '~/components/ui/BaseEmptyState.vue'
 import DashboardSummary from '~/components/shared/DashboardSummary.vue'
+import CreateShopForm from '~/components/shared/CreateShopForm.vue'
+import { readPendingPrinterApplicant, clearPendingPrinterApplicant } from '~/utils/printerApplicant'
 
 definePageMeta({ layout: 'app', role: 'printer' })
 
@@ -27,11 +29,31 @@ const setup = ref<{
   missing_steps?: string[]
 } | null>(null)
 
+const pendingName = ref('')
+const needsShop = ref(false)
+
+function onShopCreated(created: { name: string; slug: string; id: number }) {
+  clearPendingPrinterApplicant()
+  shop.value = created
+  needsShop.value = false
+  void load()
+}
+
 async function load() {
   loading.value = true
   error.value = null
   try {
     const api = useApi()
+    // Ask first whether the account has a shop at all. Calling shop-home without
+    // one returns 403 by design, which is not an error for a printer applicant.
+    const probe = await api.get<{ has_shop?: boolean }>('/setup-status/', { silent: true })
+    if (probe.has_shop === false) {
+      needsShop.value = true
+      shop.value = null
+      pendingName.value = readPendingPrinterApplicant()?.shopName ?? ''
+      return
+    }
+    needsShop.value = false
     const home = await api.get<{ shop: typeof shop.value } & Record<string, number>>('/dashboard/shop-home/')
     shop.value = home.shop ?? null
     counters.value = {
@@ -68,6 +90,17 @@ onMounted(load)
 
     <BaseSkeleton v-if="loading" class="mt-6" :lines="5" />
     <BaseErrorState v-else-if="error" class="mt-6" :message="error" @retry="load" />
+    <RaisedSurface v-else-if="needsShop" class="mt-6 p-5">
+      <p class="mini-label">Printer application</p>
+      <p class="mt-1 font-bold text-ink">Create your print shop</p>
+      <p class="mt-2 text-sm leading-6 text-ink-2">
+        Your shop stays private until Printy approves it. Once it exists, your
+        account works as a printer.
+      </p>
+      <div class="mt-4">
+        <CreateShopForm :initial-name="pendingName" @created="onShopCreated" />
+      </div>
+    </RaisedSurface>
     <BaseEmptyState
       v-else-if="!shop"
       class="mt-6"
