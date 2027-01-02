@@ -14,8 +14,8 @@ import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import TicketActionPanel from '~/components/job-ticket/TicketActionPanel.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
 import { useJobsStore } from '~/stores/jobs'
-import { timeAgo } from '~/utils/ago'
 import { useToastStore } from '~/stores/toast'
+import { timeAgo } from '~/utils/ago'
 import { formatKes } from '~/utils/format'
 
 definePageMeta({ layout: 'app', role: 'manager' })
@@ -273,6 +273,29 @@ const buyerView = computed(() => {
 
 const ticketCurrent = computed(() => jobs.current)
 
+/** Screen 12's share row — the buyer-facing quote link. */
+const shareUrl = computed(() => {
+  const token = ticketCurrent.value?.quote?.share_token
+  if (!token || !import.meta.client) return null
+  return `${window.location.origin}/share/${token}`
+})
+
+async function copyShareLink() {
+  if (!shareUrl.value) return
+  try {
+    await navigator.clipboard.writeText(shareUrl.value)
+    toast.success('Link copied', 'Share only with the buyer — it opens this same Job Ticket.')
+  } catch {
+    toast.error('Could not copy the link')
+  }
+}
+
+function shareOnWhatsApp() {
+  if (!shareUrl.value) return
+  const text = encodeURIComponent(`Your Printy quote is ready: ${shareUrl.value}`)
+  window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener')
+}
+
 async function prepareAndSend() {
   const id = quote.value?.id
   if (!id) return
@@ -391,6 +414,27 @@ onMounted(load)
               No shop identity or cost breakdown is shown to the buyer — they see
               price and timeline only.
             </InsetSurface>
+          </RaisedSurface>
+
+          <RaisedSurface v-if="shareUrl" class="p-5">
+            <p class="label-caps mb-2">Share this Job Ticket quote</p>
+            <p class="text-xs text-ink-2">
+              The link opens {{ quote.managed_job?.reference || 'this ticket' }} — the
+              same ticket for quote, payment, artwork, production and delivery.
+            </p>
+            <InsetSurface class="mt-3 truncate p-3 text-[11px] tabular-nums text-ink-2">
+              {{ shareUrl }}
+            </InsetSurface>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <BaseButton size="sm" variant="brand" @click="shareOnWhatsApp">
+                Share on WhatsApp
+              </BaseButton>
+              <BaseButton size="sm" variant="ghost" @click="copyShareLink">Copy link</BaseButton>
+            </div>
+            <p class="mt-2 text-[11px] text-muted">
+              Share only with the buyer — they see price and timeline only, no shop
+              or cost details.
+            </p>
           </RaisedSurface>
 
           <RaisedSurface class="p-5">

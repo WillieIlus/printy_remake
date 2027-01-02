@@ -340,14 +340,56 @@ const nextAction = computed(() => jobs.nextAction)
         </div>
       </RaisedSurface>
 
-      <!-- Production -->
+      <!-- Production — the buyer's simplified view (screen 28) -->
       <RaisedSurface v-if="ticket.current_stage === 'production'" class="p-4 sm:p-5">
-        <p class="label-caps mb-3">Production</p>
-        <p class="text-xs text-muted">
-          Activities recorded on this ticket. Finishing and quality checks happen
-          inside Production.
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="label-caps mb-0">Where is my Job Ticket?</p>
+          <BaseBadge tone="brand">IN PRODUCTION · {{ ticket.stage_percent }}% COMPLETE</BaseBadge>
+        </div>
+
+        <ul class="mt-4 space-y-1.5">
+          <li class="flex items-center gap-2 text-xs">
+            <span class="flex h-4 w-4 flex-none items-center justify-center rounded-full bg-success text-white"><span class="text-[9px] font-bold">✓</span></span>
+            <span class="font-semibold text-ink-2">Order received by printer</span>
+            <span class="ml-auto text-[10px] text-label">Done</span>
+          </li>
+          <li class="flex items-center gap-2 text-xs">
+            <span class="flex h-4 w-4 flex-none items-center justify-center rounded-full bg-brand text-white"><span class="text-[8px] font-bold">●</span></span>
+            <span class="font-semibold text-brand">Printing in progress</span>
+            <span class="ml-auto text-[10px] text-label">Est. {{ ticket.stage_percent }}% this stage</span>
+          </li>
+          <li class="flex items-center gap-2 text-xs">
+            <span class="flex h-4 w-4 flex-none items-center justify-center rounded-full border border-line text-label"><span class="text-[8px]">+</span></span>
+            <span class="text-muted">Finishing</span>
+            <span class="ml-auto text-[10px] text-label">Queued</span>
+          </li>
+          <li class="flex items-center gap-2 text-xs">
+            <span class="flex h-4 w-4 flex-none items-center justify-center rounded-full border border-line text-label"><span class="text-[8px]">+</span></span>
+            <span class="text-muted">Quality check</span>
+            <span class="ml-auto text-[10px] text-label">Pending</span>
+          </li>
+          <li class="flex items-center gap-2 text-xs">
+            <span class="flex h-4 w-4 flex-none items-center justify-center rounded-full border border-line text-label"><span class="text-[8px]">+</span></span>
+            <span class="text-muted">Ready for dispatch</span>
+            <span class="ml-auto text-[10px] text-label">And then delivery</span>
+          </li>
+        </ul>
+
+        <p class="mt-4 text-xs text-ink-2">
+          Production is {{ ticket.stage_percent }}% complete.
+          <template v-if="ticket.stages.find((s) => s.key === 'production')?.expected_completion">
+            Estimated completion of this run:
+            {{ ticket.stages.find((s) => s.key === 'production')?.expected_completion }}
+          </template>
+          (estimate, not guaranteed).
         </p>
-        <div class="mt-3">
+        <InsetSurface class="mt-3 p-3 text-[11px] text-ink-2">
+          You see the simplified progress here — your manager coordinates all
+          production detail with the shop on this same ticket.
+        </InsetSurface>
+
+        <div class="mt-4 border-t border-line pt-4">
+          <p class="label-caps mb-2 text-[10px]">Ticket activity</p>
           <JobTicketTimeline :events="jobs.events" />
         </div>
       </RaisedSurface>
