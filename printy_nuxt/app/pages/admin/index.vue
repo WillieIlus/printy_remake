@@ -28,10 +28,10 @@ const filtered = computed(() => {
 })
 
 const summary = computed(() => [
-  { label: 'Open Job Tickets', value: jobs.items.filter((t) => t.status !== 'completed').length, to: '/admin/tickets?f=open' },
-  { label: 'In production', value: jobs.items.filter((t) => ['paid', 'in_production', 'finishing', 'quality_check'].includes(t.status)).length, to: '/admin/tickets?f=production' },
-  { label: 'Needs admin action', value: jobs.items.filter((t) => t.status === 'disputed').length, tone: 'warning' as const, to: '/admin/tickets?f=attention' },
-  { label: 'Completed', value: jobs.items.filter((t) => t.status === 'completed').length, to: '/admin/tickets?f=completed' },
+  { label: 'Open Job Tickets', hint: 'All open tickets', value: jobs.items.filter((t) => t.status !== 'completed').length, to: '/admin/tickets?f=open' },
+  { label: 'In production', hint: 'With assigned shops', value: jobs.items.filter((t) => ['paid', 'in_production', 'finishing', 'quality_check'].includes(t.status)).length, to: '/admin/tickets?f=production' },
+  { label: 'Needs admin action', hint: 'Disputes and escalations', value: jobs.items.filter((t) => t.status === 'disputed').length, tone: 'warning' as const, to: '/admin/tickets?f=attention' },
+  { label: 'Completed', hint: 'Receipt confirmed', value: jobs.items.filter((t) => t.status === 'completed').length, to: '/admin/tickets?f=completed' },
 ])
 
 onMounted(() => jobs.fetchList())
@@ -57,27 +57,13 @@ onMounted(() => jobs.fetchList())
         <div v-if="jobs.loading" class="mt-4"><BaseSkeleton :lines="6" /></div>
         <BaseErrorState v-else-if="jobs.error" class="mt-4" :message="jobs.error" @retry="jobs.fetchList()" />
         <BaseEmptyState v-else-if="!filtered.length" class="mt-4" title="No tickets" message="No Job Tickets match." />
-        <div v-else class="mt-4 space-y-3">
-          <div
+        <div v-else class="mt-4 grid gap-3 sm:grid-cols-2">
+          <JobTicketCard
             v-for="ticket in filtered.slice(0, 6)"
             :key="ticket.id"
-            class="neu-raised-sm flex flex-wrap items-center justify-between gap-3 p-3"
-          >
-            <div class="min-w-0">
-              <p class="text-xs font-bold text-brand">{{ ticket.reference }}</p>
-              <p class="truncate text-sm font-bold">{{ ticket.title }}</p>
-              <p class="truncate text-xs text-muted">
-                {{ ticket.buyer?.first_name }} {{ ticket.buyer?.last_name }}
-                <template v-if="ticket.manager"> · Manager: {{ ticket.manager.first_name }} {{ ticket.manager.last_name }}</template>
-              </p>
-            </div>
-            <div class="flex items-center gap-2">
-              <StatusBadge :status="ticket.status" />
-              <BaseButton size="sm" variant="ghost" :to="`/admin/tickets/${ticket.reference}`">
-                Open ↗
-              </BaseButton>
-            </div>
-          </div>
+            :ticket="ticket"
+            :to="`/admin/tickets/${ticket.reference}`"
+          />
         </div>
       </RaisedSurface>
 

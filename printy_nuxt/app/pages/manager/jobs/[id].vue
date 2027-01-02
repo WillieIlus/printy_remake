@@ -87,14 +87,14 @@ async function sendMessage() {
   }
 }
 
-async function requestArtworkChanges() {
+async function requestArtworkChanges(note = '') {
   const active = artwork.active
   if (!active) {
     toast.info('No artwork to review yet', 'A buyer upload or manager-held file must exist before requesting changes.')
     return
   }
   try {
-    await artwork.requestRevision(active.id, 'Changes requested by manager from the ticket page')
+    await artwork.requestRevision(active.id, note || 'Changes requested by manager from the ticket page')
     await jobs.refreshCurrent()
     toast.success('Changes requested', 'The buyer is asked to upload a new version.')
   } catch (err) {
@@ -108,6 +108,15 @@ const dispatched = computed(() => Boolean(ticket.value?.delivery?.delivered_at))
 
 const qcAvailable = computed(() => jobs.nextAction?.key === 'pass_qc')
 const dispatchAvailable = computed(() => jobs.nextAction?.key === 'coordinate_delivery')
+
+/** Screen 26's review checklist — the four checks a manager confirms. */
+const artworkChecks = [
+  { label: 'Finished size matches the quote', key: 'size' },
+  { label: 'Bleed present on all sides', key: 'bleed' },
+  { label: 'Colour matches the quote (CMYK)', key: 'colour' },
+  { label: 'Resolution 300 dpi at print size', key: 'resolution' },
+]
+const reviewNotes = ref('')
 
 const handoverSteps = computed(() => {
   const handover = ticket.value?.artwork?.handover
@@ -200,11 +209,40 @@ const handoverSteps = computed(() => {
           />
           <div class="space-y-3">
             <div class="neu-inset p-4">
-              <p class="label-caps mb-2">Review and approve</p>
-              <p class="text-xs text-ink-2">
+              <div class="flex items-center justify-between">
+                <p class="label-caps mb-0">Review and approve</p>
+                <BaseBadge v-if="artwork.active?.version" tone="ink">
+                  Current version: v{{ artwork.active.version }}
+                </BaseBadge>
+              </div>
+              <p class="mt-2 text-xs text-ink-2">
                 Approving artwork records you as the approver. Only then can it be
-                sent to the printer.
+                sent to the printer. Access: Buyer · You · Printer (after approval).
               </p>
+
+              <!-- Screen 26's review checklist -->
+              <p class="label-caps mt-4 mb-2 text-[10px]">Review checks</p>
+              <ul class="space-y-1.5">
+                <li
+                  v-for="check in artworkChecks"
+                  :key="check.key"
+                  class="flex items-center gap-2 text-xs"
+                >
+                  <span class="flex h-4 w-4 flex-none items-center justify-center rounded-full bg-success text-white">
+                    <span class="text-[9px] font-bold">✓</span>
+                  </span>
+                  <span class="font-semibold text-ink-2">{{ check.label }}</span>
+                </li>
+              </ul>
+
+              <div class="mt-4">
+                <BaseTextarea
+                  v-model="reviewNotes"
+                  label="Review notes for buyer"
+                  placeholder="Add notes — required when requesting changes…"
+                  :rows="2"
+                />
+              </div>
               <div class="mt-3 flex flex-wrap gap-2">
                 <BaseButton
                   size="sm"
@@ -217,11 +255,15 @@ const handoverSteps = computed(() => {
                 <BaseButton
                   size="sm"
                   variant="ghost"
-                  @click="requestArtworkChanges"
+                  @click="requestArtworkChanges(reviewNotes || 'Changes requested by manager')"
                 >
                   Request changes
                 </BaseButton>
               </div>
+              <p class="mt-2 text-[11px] text-muted">
+                File received, under review, changes requested and approved are four
+                distinct states on this ticket.
+              </p>
             </div>
           </div>
         </div>
