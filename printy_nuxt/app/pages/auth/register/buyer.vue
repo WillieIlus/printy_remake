@@ -4,6 +4,7 @@ import BaseInput from '~/components/ui/BaseInput.vue'
 import BaseCheckbox from '~/components/ui/BaseCheckbox.vue'
 import InsetSurface from '~/components/ui/InsetSurface.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
+import type { RegistrationResult } from '~/stores/auth'
 
 definePageMeta({ layout: 'auth', public: true })
 
@@ -19,6 +20,9 @@ const form = reactive({
 })
 const errors = ref<Record<string, string>>({})
 const submitting = computed(() => auth.loading)
+// Set after the account is created. Sign-up never starts a session, so the next
+// step is the emailed confirmation link, not /onboarding.
+const registered = ref<RegistrationResult | null>(null)
 
 function validate(): boolean {
   const next: Record<string, string> = {}
@@ -46,7 +50,7 @@ async function submit() {
     },
     'buyer',
   )
-  if (ok) await navigateTo('/onboarding')
+  if (ok) registered.value = ok
 }
 </script>
 
@@ -69,7 +73,31 @@ async function submit() {
       :retryable="false"
     />
 
-    <form class="mt-6 space-y-4" novalidate @submit.prevent="submit">
+    <InsetSurface v-if="registered" class="mt-6 p-5" data-testid="buyer-registered">
+      <p class="mini-label">Check your email</p>
+      <p class="mt-1 font-bold text-ink">Your buyer account is created</p>
+      <p class="mt-2 text-sm leading-6 text-ink-2">
+        <template v-if="registered.verification_required">
+          We sent a confirmation link to <strong>{{ registered.email }}</strong>.
+          Open it to activate your account, then sign in.
+        </template>
+        <template v-else>
+          Your account is ready. Sign in to continue to your Job Tickets.
+        </template>
+      </p>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <BaseButton variant="brand" :to="'/auth/sign-in'">Go to sign in</BaseButton>
+        <NuxtLink
+          v-if="registered.verification_required"
+          :to="{ path: '/auth/confirm-email', query: { email: registered.email } }"
+          class="text-xs font-semibold text-brand hover:underline"
+        >
+          Didn't get the email? Resend it
+        </NuxtLink>
+      </div>
+    </InsetSurface>
+
+    <form v-else class="mt-6 space-y-4" novalidate @submit.prevent="submit">
       <div class="grid gap-4 sm:grid-cols-2">
         <BaseInput v-model="form.full_name" label="Full name" placeholder="e.g. Amina Otieno" :error="errors.full_name" autocomplete="name" required />
       </div>

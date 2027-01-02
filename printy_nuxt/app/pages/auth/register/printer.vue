@@ -88,7 +88,7 @@ async function submit() {
     }
   } else {
     postSubmitNote.value =
-      'Verify your email address, then sign in — your shop record is created on first sign-in.'
+      'Verify your email address, then sign in and open your shop dashboard to create your shop record.'
   }
 }
 </script>

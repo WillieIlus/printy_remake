@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { resolveComponent } from 'vue'
 import type { NotificationItem } from '~/types'
 import { formatRelative } from '~/utils/format'
 import BaseEmptyState from '~/components/ui/BaseEmptyState.vue'
+
+const notificationLink = resolveComponent('NuxtLink')
 
 defineProps<{ items: NotificationItem[]; loading?: boolean }>()
 const emit = defineEmits<{ open: [item: NotificationItem] }>()
@@ -19,7 +22,7 @@ const emit = defineEmits<{ open: [item: NotificationItem] }>()
     <ul v-else class="space-y-2">
       <li v-for="item in items" :key="item.id">
         <component
-          :is="item.href ? 'NuxtLink' : 'div'"
+          :is="item.href ? notificationLink : 'div'"
           :to="item.href || undefined"
           :class="[
             'neu-raised-sm block p-3 transition hover:shadow-raised',

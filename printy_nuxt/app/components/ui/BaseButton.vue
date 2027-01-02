@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, resolveComponent } from 'vue'
 import BaseLoader from './BaseLoader.vue'
 
 const props = withDefaults(
@@ -42,7 +42,10 @@ const classes = computed(() => {
   return [base, sizes, variants, props.block ? 'w-full' : '']
 })
 
-const is = computed(() => (props.to ? 'NuxtLink' : props.href ? 'a' : 'button'))
+// Resolve NuxtLink as a component. The string 'NuxtLink' renders as an unknown
+// <nuxtlink> element in <component :is>, so router buttons did nothing on click.
+const linkComponent = resolveComponent('NuxtLink')
+const is = computed(() => (props.to ? linkComponent : props.href ? 'a' : 'button'))
 </script>
 
 <template>
