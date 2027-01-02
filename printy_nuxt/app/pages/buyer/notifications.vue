@@ -11,6 +11,12 @@ definePageMeta({ layout: 'app', role: 'buyer' })
 
 const notifications = useNotificationStore()
 
+/** Mark read first (badge stays honest), then follow the server's deep link. */
+async function openItem(item: { id: number; read: boolean; href: string | null }) {
+  if (!item.read) await notifications.markRead(item.id).catch(() => null)
+  if (item.href) await navigateTo(item.href)
+}
+
 onMounted(() => notifications.fetchAll())
 </script>
 
@@ -38,11 +44,7 @@ onMounted(() => notifications.fetchAll())
         :message="notifications.error"
         @retry="notifications.fetchAll()"
       />
-      <NotificationList
-        v-else
-        :items="notifications.items"
-        @open="(item) => (item.href ? navigateTo(item.href) : notifications.markRead(item.id))"
-      />
+      <NotificationList v-else :items="notifications.items" @open="openItem" />
     </RaisedSurface>
   </div>
 </template>

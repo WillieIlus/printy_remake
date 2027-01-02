@@ -350,7 +350,15 @@ const handoverSteps = computed(() => {
           <p class="label-caps mb-3">Ticket conversation</p>
           <MessageThread :messages="messages" :viewer-role="auth.activeRole" />
           <div class="mt-4">
-            <MessageComposer :sending="sendingMessage" @send="(body) => ((messageBody = body), sendMessage())" />
+            <MessageComposer
+              :sending="sendingMessage"
+              :disabled="!ticket.id"
+              @send="(body) => ((messageBody = body), sendMessage())"
+            />
+            <p v-if="!ticket.id" class="mt-2 text-[11px] text-muted">
+              Messaging opens once this request becomes a Job Ticket — quote-stage
+              replies continue through the quote itself.
+            </p>
           </div>
         </RaisedSurface>
         <RaisedSurface class="p-4 sm:p-5">

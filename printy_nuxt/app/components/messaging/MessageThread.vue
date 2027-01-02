@@ -3,6 +3,7 @@ import type { Message } from '~/types'
 import BaseAvatar from '~/components/ui/BaseAvatar.vue'
 import FileAttachment from '~/components/artwork/FileAttachment.vue'
 import { formatTime } from '~/utils/format'
+import { useAuthStore } from '~/stores/auth'
 
 const props = defineProps<{
   messages: Message[]
@@ -10,7 +11,16 @@ const props = defineProps<{
   loading?: boolean
 }>()
 
+const auth = useAuthStore()
+
+/**
+ * Own-message identity: the numeric sender id wins (works for admins and
+ * cross-role viewers); the role comparison is only a fallback for thread
+ * items that carry no actor id.
+ */
 function isMine(message: Message): boolean {
+  if (auth.user && message.sender && message.sender.id === auth.user.id) return true
+  if (message.sender && message.sender.id) return false
   return props.viewerRole !== null && message.sender_role === props.viewerRole
 }
 </script>
@@ -53,7 +63,10 @@ function isMine(message: Message): boolean {
             />
           </div>
         </div>
-        <p v-if="message.read_at" class="mt-1 text-[10px] text-muted">✓✓ Seen</p>
+        <!-- Seen only ever marks OUR OWN message as read by them. -->
+        <p v-if="isMine(message) && message.read_at" class="mt-1 text-[10px] text-muted">
+          ✓✓ Seen
+        </p>
       </div>
     </article>
   </div>

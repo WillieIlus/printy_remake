@@ -285,6 +285,8 @@ export interface JobTicket {
     notes: string | null
     dispatched_at: string | null
     delivered_at: string | null
+    /** Ticket-level completion timestamp (receipt confirmed). */
+    completed_at: string | null
     /** The private handover code is never returned by the API. */
     handover_code: null
   } | null

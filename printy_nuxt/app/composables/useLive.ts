@@ -9,19 +9,24 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
  *   exactly like the old client's socket + poll pair.
  * - Either way, tab-focus triggers an immediate silent refresh.
  *
- * Subscribers receive a "something changed" tick; they re-pull their own data
- * (single-flight, no skeleton flash). This composable never parses the event
- * payload — any event means "your lists may be stale".
+ * Subscribers receive a "something changed" tick carrying the event type; they
+ * re-pull their own data (single-flight, no skeleton flash). This composable
+ * never parses the event payload — any event means "your lists may be stale".
  */
 
 type Connection = 'connecting' | 'live' | 'polling' | 'off'
 
-const subscribers = new Set<() => void>()
+type TickListener = (type: string) => void
+
+const subscribers = new Set<TickListener>()
 let source: EventSource | null = null
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let inFlight = false
 let lastTickAt = 0
 let started = false
+/** Events coalesced during the gap / an in-flight refresh — never dropped. */
+let queued = false
+let trailingTimer: ReturnType<typeof setTimeout> | null = null
 
 const POLL_MS = 15_000
 const MIN_TICK_GAP_MS = 2_500
@@ -29,17 +34,45 @@ const MIN_TICK_GAP_MS = 2_500
 /** Shared reactive connection state (one stream for the whole app). */
 export const liveConnection = ref<Connection>('off')
 
-function tick() {
-  // Collapse event bursts into one refresh and never run two at once.
-  const now = Date.now()
-  if (inFlight || now - lastTickAt < MIN_TICK_GAP_MS) return
-  lastTickAt = now
+function runSubscribers(type: string) {
   inFlight = true
   try {
-    for (const notify of subscribers) notify()
+    for (const notify of subscribers) notify(type)
   } finally {
     inFlight = false
   }
+}
+
+function tick(type: string) {
+  // Collapse event bursts into one refresh and never run two at once —
+  // but queue a trailing run instead of dropping the events.
+  const now = Date.now()
+  if (inFlight || now - lastTickAt < MIN_TICK_GAP_MS) {
+    queued = true
+    if (trailingTimer) return
+    trailingTimer = setTimeout(() => {
+      trailingTimer = null
+      if (!queued) return
+      queued = false
+      if (inFlight) {
+        // Still draining the previous refresh — try again shortly.
+        trailingTimer = setTimeout(() => {
+          trailingTimer = null
+          if (!queued || inFlight) return
+          queued = false
+          lastTickAt = Date.now()
+          runSubscribers('changed')
+        }, 500)
+        return
+      }
+      lastTickAt = Date.now()
+      runSubscribers('changed')
+    }, MIN_TICK_GAP_MS)
+    return
+  }
+  queued = false
+  lastTickAt = now
+  runSubscribers(type)
 }
 
 function resolveStreamUrl(): string | null {
@@ -51,7 +84,7 @@ function resolveStreamUrl(): string | null {
 
 function startPolling() {
   if (pollTimer || !import.meta.client) return
-  pollTimer = setInterval(tick, POLL_MS)
+  pollTimer = setInterval(() => tick('changed'), POLL_MS)
 }
 
 function stopPolling() {
@@ -73,12 +106,22 @@ function startStream() {
   }
   source.onopen = () => {
     liveConnection.value = 'live'
-    tick()
+    tick('changed')
   }
   // Any named event or default message means: refresh what you show.
-  source.onmessage = tick
-  for (const name of ['job', 'quote', 'payment', 'artwork', 'message', 'notification']) {
-    source.addEventListener(name, tick as EventListener)
+  source.onmessage = () => tick('changed')
+  for (const name of [
+    'job',
+    'quote',
+    'payment',
+    'artwork',
+    'message',
+    'read',
+    'notification',
+    'changed',
+    'typing',
+  ]) {
+    source.addEventListener(name, (event) => tick((event as Event).type))
   }
   source.onerror = () => {
     // EventSource retries on its own; until it reopens, the poll covers us.
@@ -88,11 +131,11 @@ function startStream() {
 }
 
 function onVisible() {
-  if (document.visibilityState === 'visible') tick()
+  if (document.visibilityState === 'visible') tick('changed')
 }
 
 function onManualRefresh() {
-  tick()
+  tick('changed')
 }
 
 /**
@@ -126,8 +169,8 @@ export function useLive() {
   return { connection: liveConnection }
 }
 
-/** Register a refresh callback; returns its unsubscribe. */
-export function onLiveChange(notify: () => void): () => void {
+/** Register a refresh callback (receives the event type); returns its unsubscribe. */
+export function onLiveChange(notify: TickListener): () => void {
   subscribers.add(notify)
   return () => subscribers.delete(notify)
 }

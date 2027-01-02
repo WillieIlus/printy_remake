@@ -125,9 +125,12 @@ function normaliseThreadItem(item: Raw): Message {
   const body = str(item.body) || str(item.title)
   const metadata = (item.metadata ?? {}) as Raw
   const fileUrl = metadata.file_url ?? metadata.download_url ?? null
+  // Preserve the server's own fields: numeric message_id, the real sent/read
+  // timestamps and the conversation anchor — never synthesise a null read_at.
   return {
-    id: str(item.id),
-    conversation: 'ticket',
+    id: Number(item.message_id ?? item.id ?? 0),
+    conversation:
+      item.conversation != null && item.conversation !== '' ? String(item.conversation) : 'ticket',
     sender: {
       id: Number(actor.id ?? 0),
       first_name: name,
@@ -139,7 +142,7 @@ function normaliseThreadItem(item: Raw): Message {
     attachments: fileUrl
       ? [
           {
-            id: Number(item.id ?? 0),
+            id: Number(item.message_id ?? item.id ?? 0),
             name: str(metadata.file_name ?? metadata.title, 'Attachment'),
             url: String(fileUrl),
             content_type: str(metadata.content_type ?? ''),
@@ -147,8 +150,8 @@ function normaliseThreadItem(item: Raw): Message {
           },
         ]
       : [],
-    sent_at: str(item.at),
-    read_at: null,
+    sent_at: str(item.sent_at ?? item.at),
+    read_at: str(item.read_at) || null,
     kind: str(item.type, 'message'),
   }
 }
@@ -289,12 +292,14 @@ export function normaliseTicket(raw: Raw): JobTicket {
     artwork,
     production: null,
     delivery: {
-      method: null,
-      receiver: null,
-      tracking_ref: null,
+      method: str(flat.delivery_method ?? flat.method) || null,
+      receiver: str(flat.receiver ?? flat.received_by) || null,
+      tracking_ref: str(flat.tracking_ref ?? flat.tracking_reference) || null,
       notes: null,
-      dispatched_at: str(flat.delivered_at) || null,
-      delivered_at: str(flat.completed_at) || null,
+      // Each delivery timestamp maps from its own source field — never shifted.
+      dispatched_at: str(flat.dispatched_at ?? flat.dispatched) || null,
+      delivered_at: str(flat.delivered_at ?? flat.delivered) || null,
+      completed_at: str(flat.completed_at) || null,
       handover_code: null,
     },
     stages,
