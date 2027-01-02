@@ -1,0 +1,90 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+const quoteRequest = {
+  item_type: 'quote_request',
+  attention: { label: 'Waiting on your manager' },
+  created_at: '2026-12-28T18:14:00Z',
+  updated_at: '2026-12-28T18:14:00Z',
+  quote_request: {
+    id: 86,
+    request_reference: 'JT-20261228-0086',
+    status: 'sent',
+    spec_summary: [{ product_name: 'Business Cards', quantity: 500, spec_text: 'Matt' }],
+    latest_response: null,
+  },
+  ticket: {
+    current_stage_key: 'quote',
+    stages: [
+      { key: 'quote', label: 'Quote', state: 'current' },
+      { key: 'payment', label: 'Payment', state: 'upcoming' },
+    ],
+    progress: { percent: 10 },
+    owner: { role: 'manager', label: 'Manager', is_mine: false },
+    next_action: { code: 'none', label: 'Waiting on your manager', target: null, actor: 'manager' },
+  },
+}
+
+const managedRow = {
+  id: 34,
+  reference: 'JT-20261220-0079',
+  title: '500 Flyers',
+  status: 'in_production',
+  stages: [],
+  created_at: '2026-12-20T10:00:00Z',
+}
+
+const calls: string[] = []
+const api = {
+  get: vi.fn(async (url: string) => {
+    calls.push(url)
+    if (url === '/managed-jobs/') return [managedRow]
+    if (url === '/calculator/buyer-quotes/') return [quoteRequest]
+    if (url.startsWith('/tickets/')) return {
+      reference: 'JT-20261228-0086',
+      quote_request_id: 86,
+      job_id: null,
+      ticket: quoteRequest.ticket,
+      card: null,
+      quote: { legacy_id: 11, code: 'Q-11', spec: { product: 'Business Cards', quantity: 500 }, price: { amount: '12500.00', currency: 'KES' }, status: 'sent' },
+      thread: [{ id: 'message-123', type: 'message', at: '2026-12-28T18:14:00Z', actor: { role: 'manager', name: 'Amina' }, body: 'Your quote is ready.' }],
+      timeline: [],
+    }
+    throw new Error('unexpected GET ' + url)
+  }),
+  post: vi.fn(async () => ({})),
+  setRole: vi.fn(),
+}
+
+;(globalThis as any).useApi = () => api
+import { useJobsStore } from '~/stores/jobs'
+import { useAuthStore } from '~/stores/auth'
+
+describe('buyer listing + opening flow', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    const auth = useAuthStore()
+    auth.setRole('buyer')
+    auth.user = { id: 7, role: 'client', first_name: 'Test', last_name: 'Buyer' } as any
+  })
+
+  it('lists both managed jobs and quote requests with readable titles', async () => {
+    const jobs = useJobsStore()
+    await jobs.fetchList()
+    expect(jobs.error).toBeNull()
+    expect(jobs.items.length).toBe(2)
+    expect(jobs.items.map((t) => t.title)).toContain('500 × Business Cards')
+    expect(jobs.items.every((t) => !t.title.includes('[object Object]'))).toBe(true)
+    expect(calls).toContain('/calculator/buyer-quotes/')
+  })
+
+  it('opens a quote-stage ticket and loads its thread', async () => {
+    const jobs = useJobsStore()
+    await jobs.fetchByReference('JT-20261228-0086')
+    expect(jobs.error).toBeNull()
+    expect(jobs.current?.reference).toBe('JT-20261228-0086')
+    expect(jobs.messages.length).toBe(1)
+    expect(jobs.messages[0]?.id).toBe(123)
+    expect(jobs.ticketReference).toBe('JT-20261228-0086')
+  })
+})
