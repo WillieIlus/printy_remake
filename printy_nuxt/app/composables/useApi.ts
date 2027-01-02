@@ -1,6 +1,7 @@
 import { ofetch } from 'ofetch'
 import type { FetchOptions } from 'ofetch'
 import type { ApiError } from '~/types'
+import { useAuthStore } from '~/stores/auth'
 
 /**
  * Central API client for the Django REST Framework backend.

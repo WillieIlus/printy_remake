@@ -502,7 +502,8 @@ export const useJobsStore = defineStore('jobs', {
         }
         // Quote stage first (oldest work waiting on you), then production jobs.
         return [...quoteRows, ...rows]
-      } catch {
+      } catch (err) {
+        console.warn('[jobs] /calculator/buyer-quotes/ unavailable:', err)
         return rows
       }
     },
@@ -557,7 +558,8 @@ export const useJobsStore = defineStore('jobs', {
           quoteRows.push(ticket)
         }
         return [...quoteRows, ...rows]
-      } catch {
+      } catch (err) {
+        console.warn('[jobs] /calculator/buyer-quotes/ unavailable:', err)
         return rows
       }
     },
