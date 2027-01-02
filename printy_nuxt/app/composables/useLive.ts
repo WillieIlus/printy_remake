@@ -19,7 +19,10 @@ type Connection = 'connecting' | 'live' | 'polling' | 'off'
 type TickListener = (type: string) => void
 
 const subscribers = new Set<TickListener>()
-let source: EventSource | null = null
+let streamAbort: AbortController | null = null
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let reconnectDelay = 3_000
+let streamStopped = false
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let inFlight = false
 let lastTickAt = 0
@@ -94,40 +97,85 @@ function stopPolling() {
   }
 }
 
-function startStream() {
+function stopStream() {
+  streamStopped = true
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+  streamAbort?.abort()
+  streamAbort = null
+}
+
+/**
+ * Read the API's SSE stream with `fetch` rather than `EventSource`.
+ *
+ * `EventSource` always sends `Accept: text/event-stream`, which DRF's JSON
+ * renderer set rejects with 406 Not Acceptable on `/me/events/`. A fetch reader
+ * sends `Accept: application/json` (DRF negotiates cleanly) and parses the
+ * identical frame format: `:ok` / `: heartbeat` comments, `event: <type>`,
+ * `data: {json}`. Reconnects with backoff, while polling covers the gap.
+ */
+async function startStream() {
   const url = resolveStreamUrl()
   if (!url) return
-  try {
-    source = new EventSource(url, { withCredentials: true })
-  } catch {
+  streamStopped = false
+
+  const connect = async () => {
+    if (streamStopped) return
+    const controller = new AbortController()
+    streamAbort = controller
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        signal: controller.signal,
+      })
+      if (!res.ok || !res.body) throw new Error(`SSE unavailable (${res.status})`)
+      liveConnection.value = 'live'
+      reconnectDelay = 3_000
+      tick('changed')
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      while (!streamStopped) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let sep = buffer.search(/\r?\n\r?\n/)
+        while (sep !== -1) {
+          const frame = buffer.slice(0, sep)
+          buffer = buffer.slice(sep).replace(/^\r?\n\r?\n/, '')
+          let event = ''
+          for (const line of frame.split(/\r?\n/)) {
+            if (line.startsWith('event:')) event = line.slice(6).trim()
+          }
+          // Comment-only frames (:ok, : heartbeat) carry no event name.
+          if (event) tick(event)
+          sep = buffer.search(/\r?\n\r?\n/)
+        }
+      }
+    } catch {
+      // Stream aborted or dropped — fall through to reconnect.
+    } finally {
+      if (streamAbort === controller) streamAbort = null
+    }
+    if (streamStopped) return
     liveConnection.value = 'polling'
     startPolling()
-    return
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      void connect()
+    }, reconnectDelay)
+    reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
   }
-  source.onopen = () => {
-    liveConnection.value = 'live'
-    tick('changed')
-  }
-  // Any named event or default message means: refresh what you show.
-  source.onmessage = () => tick('changed')
-  for (const name of [
-    'job',
-    'quote',
-    'payment',
-    'artwork',
-    'message',
-    'read',
-    'notification',
-    'changed',
-    'typing',
-  ]) {
-    source.addEventListener(name, (event) => tick((event as Event).type))
-  }
-  source.onerror = () => {
-    // EventSource retries on its own; until it reopens, the poll covers us.
-    liveConnection.value = 'polling'
-    startPolling()
-  }
+
+  void connect()
 }
 
 function onVisible() {
@@ -159,8 +207,7 @@ export function useLive() {
     if (!started) return
     started = false
     stopPolling()
-    source?.close()
-    source = null
+    stopStream()
     document.removeEventListener('visibilitychange', onVisible)
     window.removeEventListener('printy:refresh', onManualRefresh as EventListener)
     liveConnection.value = 'off'
