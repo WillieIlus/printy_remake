@@ -15,6 +15,7 @@ import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import JobTicketAction from '~/components/job-ticket/JobTicketAction.vue'
 import JobTicketTimeline from '~/components/job-ticket/JobTicketTimeline.vue'
 import DeliveryTracker from '~/components/artwork/DeliveryTracker.vue'
+import TicketPaymentStatus from '~/components/job-ticket/TicketPaymentStatus.vue'
 import ArtworkVersionHistory from '~/components/artwork/ArtworkVersionHistory.vue'
 import ArtworkUploader from '~/components/artwork/ArtworkUploader.vue'
 import MessageThread from '~/components/messaging/MessageThread.vue'
@@ -303,6 +304,10 @@ const nextAction = computed(() => jobs.nextAction)
             Printy holds the money in custody until you confirm receipt. An STK
             prompt is not a payment.
           </p>
+        </div>
+
+        <div class="mt-4 border-t border-line pt-4">
+          <TicketPaymentStatus context="buyer" :ticket="ticket" />
         </div>
       </RaisedSurface>
 

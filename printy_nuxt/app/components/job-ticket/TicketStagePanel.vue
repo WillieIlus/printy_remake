@@ -6,6 +6,7 @@ import { CANONICAL_STAGES } from '~/types'
 import { formatDateTime } from '~/utils/format'
 import { timeAgo } from '~/utils/ago'
 import { useAuthStore } from '~/stores/auth'
+import InsetSurface from '~/components/ui/InsetSurface.vue'
 import RaisedSurface from '~/components/ui/RaisedSurface.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
 
@@ -95,6 +96,48 @@ const activityRows = computed(() => {
 })
 
 const activities = computed(() => stage.value?.activities ?? [])
+
+/**
+ * The design's per-stage, per-role guidance notes (screens 22–33) — the
+ * small print that teaches who may do what on this stage.
+ */
+const stageNote = computed<string | null>(() => {
+  const key = stage.value?.key
+  const role = auth.activeRole
+  if (key === 'payment') {
+    if (role === 'buyer')
+      return 'Payment is complete only after verified M-Pesa confirmation — a pending prompt is not a paid order. Printy holds the funds in custody until delivery is confirmed.'
+    if (role === 'manager')
+      return 'You cannot mark this payment paid. Confirmation comes only from verified M-Pesa / Printy payment records.'
+    if (role === 'printer')
+      return 'You only see the production release status here. Buyer payment details are never shown to you.'
+  }
+  if (key === 'artwork') {
+    if (role === 'buyer')
+      return 'Uploading a file does not approve it. Your manager reviews each version and approves the one used for production.'
+    if (role === 'manager')
+      return 'File received, under review, changes requested and approved are four distinct states on this ticket.'
+    if (role === 'printer')
+      return 'Approved artwork appears here once your manager releases it for production.'
+  }
+  if (key === 'production') {
+    if (role === 'manager')
+      return 'You coordinate production and chase updates here. You do not print, and you cannot mark the printer\u2019s work complete yourself.'
+    if (role === 'printer')
+      return 'Update each activity on this ticket. Quality check is recorded by the manager — you cannot approve your own QC.'
+    if (role === 'buyer')
+      return 'You see the simplified progress; your manager coordinates all production detail. Estimated completion is based on the printer\u2019s current queue, not a guaranteed deadline.'
+  }
+  if (key === 'delivery') {
+    if (role === 'manager')
+      return 'Authorising dispatch is separate from the printer physically dispatching and from the buyer confirming receipt. Each is recorded on this ticket.'
+    if (role === 'printer')
+      return 'Dispatch authorisation (manager), physical dispatch (you) and the buyer\u2019s receipt confirmation are three separate recorded events.'
+    if (role === 'buyer')
+      return 'Your delivery PIN is shown only at handover and never printed on the label.'
+  }
+  return null
+})
 </script>
 
 <template>
@@ -158,7 +201,8 @@ const activities = computed(() => stage.value?.activities ?? [])
     </dl>
 
     <!-- Stage activity checklist (production workflow, screen 30) -->
-    <ul v-if="activities.length" class="mt-4 space-y-1.5">
+    <p v-if="activities.length" class="label-caps mt-4 mb-2 text-[10px]">Stage activities</p>
+    <ul v-if="activities.length" class="space-y-1.5">
       <li
         v-for="(act, i) in activities"
         :key="act.key + String(i)"
@@ -186,5 +230,10 @@ const activities = computed(() => stage.value?.activities ?? [])
         </span>
       </li>
     </ul>
+
+    <!-- The design's per-stage guidance small print -->
+    <InsetSurface v-if="stageNote" class="mt-4 p-3 text-[11px] text-ink-2">
+      {{ stageNote }}
+    </InsetSurface>
   </RaisedSurface>
 </template>

@@ -10,6 +10,7 @@ import StatusBadge from '~/components/shared/StatusBadge.vue'
 import JobTicketHeader from '~/components/job-ticket/JobTicketHeader.vue'
 import JobTicketStageRail from '~/components/job-ticket/JobTicketStageRail.vue'
 import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
+import TicketPaymentStatus from '~/components/job-ticket/TicketPaymentStatus.vue'
 import JobTicketAction from '~/components/job-ticket/JobTicketAction.vue'
 import JobTicketActivity from '~/components/job-ticket/JobTicketActivity.vue'
 import JobTicketTimeline from '~/components/job-ticket/JobTicketTimeline.vue'
@@ -171,6 +172,21 @@ const instructions = computed(() => {
       </RaisedSurface>
 
       <!-- Production workflow -->
+      <!-- Production release status — payment stage (screen 24) -->
+      <RaisedSurface v-if="ticket.current_stage === 'payment'" class="p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="label-caps mb-0">Production release status</p>
+          <BaseBadge tone="warning">AWAITING PAYMENT CONFIRMATION</BaseBadge>
+        </div>
+        <p class="mt-2 text-xs text-ink-2">
+          Work is not released yet. Production starts only after the buyer&rsquo;s
+          payment is verified and your manager releases this assignment to you.
+        </p>
+        <div class="mt-4">
+          <TicketPaymentStatus context="printer" :ticket="ticket" />
+        </div>
+      </RaisedSurface>
+
       <JobTicketActivity
         :activities="activities"
         note="Quality check is recorded by the manager — you cannot approve your own QC."
@@ -190,6 +206,11 @@ const instructions = computed(() => {
             dispatch and the buyer's receipt confirmation are three separate
             recorded events.
           </p>
+          <InsetSurface class="mt-3 p-3 text-[11px] text-ink-2">
+            The JT reference on the label is a tracking reference only — it is not a
+            delivery secret. The buyer confirms receipt with their private code,
+            which is never printed on the parcel label or QR.
+          </InsetSurface>
           <div v-if="canDispatch" class="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
             <input
               v-model="trackingRef"
