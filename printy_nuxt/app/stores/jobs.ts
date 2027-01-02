@@ -326,46 +326,60 @@ export function normaliseTicket(raw: Raw): JobTicket {
  * Job Ticket store.
  *
  * Reads the canonical role-projected ticket endpoint
- * `GET /tickets/<JT-reference>/`, whose payload carries the server-computed
- * ticket projection, quote card, thread and timeline. Every stage and
- * next-action comes from the server; the single write path is
- * `POST /managed-jobs/<id>/actions/next/` with the server's own action code.
+ * `GET /tickets/<JT-reference>/` (with a server-side numeric-ID fallback for
+ * deep links), whose payload carries the server-computed ticket projection,
+ * quote card, thread and timeline. Every stage and next-action comes from the
+ * server; the single write path is `POST /managed-jobs/<id>/actions/next/`
+ * with the server's own action code.
  */
 /**
- * Resolve a numeric deep-link ID to the `JT-…` / `QR-…` reference that
- * `GET /tickets/<ref>/` expects. Backend notification, email and `/app/*`
- * links carry numeric job / quote-request IDs (e.g. `/app/buyer/orders/96`),
- * which are not valid ticket endpoints.
+ * Last-resort client-side resolution for a numeric deep-link ID when the API
+ * does not offer its `/tickets/<numeric>/` fallback. Assignment-aware: backend
+ * links also carry job-assignment IDs, not just managed-job/quote-request IDs.
  */
 export function referenceFromId(rows: Raw[], id: string): string | null {
   const target = Number(id)
   if (!/^\d+$/.test(id) || !Number.isFinite(target) || target <= 0) return null
   for (const row of rows) {
-const ticket = (row.ticket ?? null) as Raw | null
-const card = (row.card ?? null) as Raw | null
-const quote = (row.quote ?? null) as Raw | null
-const ids = [
-  row.id,
-  row.job_id,
-  row.managed_job_id,
-  row.quote_request_id,
-  ticket?.id,
-  card?.id,
-  quote?.id,
-  quote?.legacy_id,
-]
-if (!ids.some((candidate) => Number(candidate) === target)) continue
-const ref =
-  str(row.reference) ||
-  str(row.ticket_reference) ||
-  str(quote?.reference) ||
-  str(ticket?.reference) ||
-  str(row.quote_request_reference) ||
-  str(card?.quote_request_reference) ||
-  str(row.managed_reference) ||
-  str(row.job_reference) ||
-  str(row.code)
-if (ref) return ref
+    const ticket = (row.ticket ?? null) as Raw | null
+    const card = (row.card ?? null) as Raw | null
+    const quote = (row.quote ?? null) as Raw | null
+    const assignment = (row.assignment ?? row.active_assignment ?? null) as Raw | null
+    const assignments = Array.isArray(row.job_assignments)
+      ? (row.job_assignments as Raw[])
+      : Array.isArray(row.assignments)
+        ? (row.assignments as Raw[])
+        : []
+    const nextParams = (
+      ((row.next_action ?? ticket?.next_action ?? null) as Raw | null)?.params ?? null
+    ) as Raw | null
+    const ids = [
+      row.id,
+      row.job_id,
+      row.managed_job_id,
+      row.quote_request_id,
+      row.assignment_id,
+      nextParams?.assignment_id,
+      nextParams?.job_id,
+      ticket?.id,
+      card?.id,
+      quote?.id,
+      quote?.legacy_id,
+      assignment?.id,
+      ...assignments.map((a) => a?.id),
+    ]
+    if (!ids.some((candidate) => Number(candidate) === target)) continue
+    const ref =
+      str(row.reference) ||
+      str(row.ticket_reference) ||
+      str(quote?.reference) ||
+      str(ticket?.reference) ||
+      str(row.quote_request_reference) ||
+      str(card?.quote_request_reference) ||
+      str(row.managed_reference) ||
+      str(row.job_reference) ||
+      str(row.code)
+    if (ref) return ref
   }
   return null
 }
@@ -511,21 +525,27 @@ export const useJobsStore = defineStore('jobs', {
       try {
         const api = useApi()
         let endpointRef = reference.trim()
-        if (/^\d+$/.test(endpointRef)) {
+        const numeric = /^\d+$/.test(endpointRef)
+        let raw: Raw
+        try {
+          // The API resolves numeric job / quote-request / assignment IDs via
+          // its own `/tickets/<numeric>/` fallback. Let the server own identity
+          // resolution — the client cannot see every assignment a link targets.
+          raw = await api.get<Raw>(`/tickets/${encodeURIComponent(endpointRef)}/`)
+        } catch (err) {
+          if (!numeric || (err as { status?: number }).status !== 404) throw err
+          // Fallback for backends without the numeric route: resolve from
+          // `/managed-jobs/` (cached) and retry with the canonical reference.
           let resolved = referenceFromId(lastManagedRows, endpointRef)
           if (!resolved) {
             const data = await api.get<Paginated<Raw> | Raw[]>('/managed-jobs/')
             lastManagedRows = (Array.isArray(data) ? data : data.results) as Raw[]
             resolved = referenceFromId(lastManagedRows, endpointRef)
           }
-          if (!resolved) {
-            throw new Error(
-              'This link carries a numeric ID that does not match a Job Ticket. Open the ticket from your list.',
-            )
-          }
+          if (!resolved) throw err
           endpointRef = resolved
+          raw = await api.get<Raw>(`/tickets/${encodeURIComponent(endpointRef)}/`)
         }
-        const raw = await api.get<Raw>(`/tickets/${encodeURIComponent(endpointRef)}/`)
         this.current = normaliseTicket(raw)
         this.ticketReference = this.current.reference || endpointRef
         this.jobId = this.current.id || null

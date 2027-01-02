@@ -228,6 +228,19 @@ describe('referenceFromId — numeric deep-link resolution', () => {
     expect(referenceFromId(rows, '12')).toBe('JT-20260104-0012')
   })
 
+  it('recognises job-assignment ids embedded in list rows', () => {
+    const withAssignment = [
+      {
+        id: 34,
+        reference: 'JT-20260104-0012',
+        next_action: { target: '/app/printer/jobs/96', params: { assignment_id: 96 } },
+        job_assignments: [{ id: 31, job_id: 34 }],
+      },
+    ]
+    expect(referenceFromId(withAssignment, '96')).toBe('JT-20260104-0012')
+    expect(referenceFromId(withAssignment, '31')).toBe('JT-20260104-0012')
+  })
+
   it('leaves real references untouched and rejects unknown ids', () => {
     expect(referenceFromId(rows, 'JT-20260104-0012')).toBeNull()
     expect(referenceFromId(rows, '99999')).toBeNull()
