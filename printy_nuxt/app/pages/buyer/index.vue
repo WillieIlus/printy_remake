@@ -96,7 +96,7 @@ const summary = computed(() => [
         <div v-else class="mt-4 grid gap-3 sm:grid-cols-2">
           <JobTicketCard
             v-for="ticket in jobs.items.slice(0, 4)"
-            :key="ticket.id"
+            :key="ticket.reference"
             :ticket="ticket"
             :to="`/buyer/jobs/${ticket.reference}`"
           />

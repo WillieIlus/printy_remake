@@ -60,8 +60,8 @@ function open(row: InboxRow) {
               <p class="mt-1 line-clamp-2 text-xs text-ink-2">{{ row.snippet }}</p>
               <p class="mt-1 text-[11px] text-muted">{{ formatDateTime(row.received_at) }}</p>
             </div>
-            <BaseButton size="sm" variant="brand" to="/printer/jobs" @click="open(row)">
-              Open Job Tickets ↗
+            <BaseButton size="sm" variant="brand" :to="row.ticketHref || '/printer/jobs'" @click="open(row)">
+              Open ticket ↗
             </BaseButton>
           </RaisedSurface>
         </li>

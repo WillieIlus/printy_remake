@@ -101,11 +101,19 @@ export function legacyRoute(fullPath?: string | null): string | null {
   // flow that this app does not implement yet. Do not guess a destination.
   if (p === '/app/client-invite' || p.startsWith('/app/client-invite/')) return null
 
-  // Buyer "orders" carry ?type=request for a quote request and otherwise a job;
-  // both render in the unified Job Ticket view at /buyer/jobs/<id>.
-  if ((m = p.match(/^\/app\/buyer\/orders\/(\d+)$/))) return build(`/buyer/jobs/${m[1]}`, params)
+  // Buyer "orders" carry ?type=request for a quote request and otherwise a job.
+  // Quote-request links use the backend's `JT-<id>` fallback shape so the
+  // ticket endpoint resolves the request even before a ManagedJob exists.
+  if ((m = p.match(/^\/app\/buyer\/orders\/(\d+)$/))) {
+    return build(
+      params.get('type') === 'request' ? `/buyer/jobs/JT-${m[1]}` : `/buyer/jobs/${m[1]}`,
+      params,
+    )
+  }
   if ((m = p.match(/^\/app\/buyer\/jobs\/(\d+)$/))) return build(`/buyer/jobs/${m[1]}`, params)
-  if ((m = p.match(/^\/app\/buyer\/(?:requests|quotes)\/(\d+)$/))) return build(`/buyer/jobs/${m[1]}`, params)
+  if ((m = p.match(/^\/app\/buyer\/(?:requests|quotes)\/(\d+)$/))) {
+    return build(`/buyer/jobs/JT-${m[1]}`, params)
+  }
   if (p === '/app/buyer') {
     if (params.get('tab') === 'quote') return build('/buyer/quote-request', params)
     return build('/buyer', params)
