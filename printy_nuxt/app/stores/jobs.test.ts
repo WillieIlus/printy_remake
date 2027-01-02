@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normaliseTicket } from './jobs'
+import { normaliseTicket, referenceFromId } from './jobs'
 
 /**
  * Fixtures mirror the two real payload shapes:
@@ -201,5 +201,35 @@ describe('normaliseTicket — tracked-jobs row shape', () => {
     expect(ticket.status).toBe('delivered')
     expect(ticket.current_stage).toBe('delivery')
     expect(ticket.stages[0]?.state).toBe('complete')
+  })
+})
+
+describe('referenceFromId — numeric deep-link resolution', () => {
+  const rows = [
+    {
+      id: 96,
+      reference: 'JT-20260104-0012',
+      quote_request_id: 12,
+      quote_request_reference: 'JT-20260104-0012',
+    },
+    {
+      id: 98,
+      quote_request_id: 96,
+      managed_reference: 'MJ-2026-0098',
+      card: { quote_request_reference: 'QR-20260104-0096' },
+    },
+  ]
+
+  it('maps a managed-job id to its ticket reference', () => {
+    expect(referenceFromId(rows, '96')).toBe('JT-20260104-0012')
+  })
+
+  it('maps a quote-request id to its ticket reference', () => {
+    expect(referenceFromId(rows, '12')).toBe('JT-20260104-0012')
+  })
+
+  it('leaves real references untouched and rejects unknown ids', () => {
+    expect(referenceFromId(rows, 'JT-20260104-0012')).toBeNull()
+    expect(referenceFromId(rows, '99999')).toBeNull()
   })
 })

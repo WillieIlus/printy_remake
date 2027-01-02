@@ -331,6 +331,48 @@ export function normaliseTicket(raw: Raw): JobTicket {
  * next-action comes from the server; the single write path is
  * `POST /managed-jobs/<id>/actions/next/` with the server's own action code.
  */
+/**
+ * Resolve a numeric deep-link ID to the `JT-…` / `QR-…` reference that
+ * `GET /tickets/<ref>/` expects. Backend notification, email and `/app/*`
+ * links carry numeric job / quote-request IDs (e.g. `/app/buyer/orders/96`),
+ * which are not valid ticket endpoints.
+ */
+export function referenceFromId(rows: Raw[], id: string): string | null {
+  const target = Number(id)
+  if (!/^\d+$/.test(id) || !Number.isFinite(target) || target <= 0) return null
+  for (const row of rows) {
+const ticket = (row.ticket ?? null) as Raw | null
+const card = (row.card ?? null) as Raw | null
+const quote = (row.quote ?? null) as Raw | null
+const ids = [
+  row.id,
+  row.job_id,
+  row.managed_job_id,
+  row.quote_request_id,
+  ticket?.id,
+  card?.id,
+  quote?.id,
+  quote?.legacy_id,
+]
+if (!ids.some((candidate) => Number(candidate) === target)) continue
+const ref =
+  str(row.reference) ||
+  str(row.ticket_reference) ||
+  str(quote?.reference) ||
+  str(ticket?.reference) ||
+  str(row.quote_request_reference) ||
+  str(card?.quote_request_reference) ||
+  str(row.managed_reference) ||
+  str(row.job_reference) ||
+  str(row.code)
+if (ref) return ref
+  }
+  return null
+}
+
+/** Last `/managed-jobs/` rows, cached so numeric deep links resolve instantly. */
+let lastManagedRows: Raw[] = []
+
 export const useJobsStore = defineStore('jobs', {
   state: (): JobsState => ({
     items: [],
@@ -361,9 +403,8 @@ export const useJobsStore = defineStore('jobs', {
       try {
         const api = useApi()
         const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/')
-        const rows = (Array.isArray(data) ? data : data.results).map((j) =>
-          normaliseTicket(j as unknown as Raw),
-        )
+        lastManagedRows = (Array.isArray(data) ? data : data.results) as Raw[]
+        const rows = lastManagedRows.map((j) => normaliseTicket(j))
         this.items = await this.mergeManagerQuotePipeline(rows)
       } catch (err) {
         this.error = (err as { message?: string }).message ?? 'Could not load Job Tickets.'
@@ -430,9 +471,8 @@ export const useJobsStore = defineStore('jobs', {
       try {
         const api = useApi()
         const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/', { silent: true })
-        const rows = (Array.isArray(data) ? data : data.results).map((j) =>
-          normaliseTicket(j as unknown as Raw),
-        )
+        lastManagedRows = (Array.isArray(data) ? data : data.results) as Raw[]
+        const rows = lastManagedRows.map((j) => normaliseTicket(j))
         const next = await this.mergeManagerQuotePipeline(rows)
         const signature = next.map((t) => t.reference).join('|')
         const current = this.items.map((t) => t.reference).join('|')
@@ -461,15 +501,33 @@ export const useJobsStore = defineStore('jobs', {
     },
 
     /** Load the role-projected ticket, its quote card, thread and timeline. */
+
     async fetchByReference(reference: string) {
       this.loadingCurrent = true
       this.error = null
       this.current = null
-      this.ticketReference = reference
+      // Never keep a failed reference: live ticks would retry a dead URL forever.
+      this.ticketReference = null
       try {
         const api = useApi()
-        const raw = await api.get<Raw>(`/tickets/${encodeURIComponent(reference)}/`)
+        let endpointRef = reference.trim()
+        if (/^\d+$/.test(endpointRef)) {
+          let resolved = referenceFromId(lastManagedRows, endpointRef)
+          if (!resolved) {
+            const data = await api.get<Paginated<Raw> | Raw[]>('/managed-jobs/')
+            lastManagedRows = (Array.isArray(data) ? data : data.results) as Raw[]
+            resolved = referenceFromId(lastManagedRows, endpointRef)
+          }
+          if (!resolved) {
+            throw new Error(
+              'This link carries a numeric ID that does not match a Job Ticket. Open the ticket from your list.',
+            )
+          }
+          endpointRef = resolved
+        }
+        const raw = await api.get<Raw>(`/tickets/${encodeURIComponent(endpointRef)}/`)
         this.current = normaliseTicket(raw)
+        this.ticketReference = this.current.reference || endpointRef
         this.jobId = this.current.id || null
         this.quoteRequestId = Number(raw.quote_request_id ?? 0) || null
         this.nextAction = this.current.next_action
