@@ -97,7 +97,7 @@ onMounted(() => jobs.fetchList())
       <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <JobTicketCard
           v-for="ticket in pageItems"
-          :key="ticket.id"
+          :key="ticket.reference"
           :ticket="ticket"
           :to="`/buyer/jobs/${ticket.reference}`"
         />

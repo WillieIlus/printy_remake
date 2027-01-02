@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normaliseTicket, referenceFromId } from './jobs'
+import { normaliseTicket, normaliseThreadItem, referenceFromId } from './jobs'
 
 /**
  * Fixtures mirror the two real payload shapes:
@@ -244,5 +244,23 @@ describe('referenceFromId — numeric deep-link resolution', () => {
   it('leaves real references untouched and rejects unknown ids', () => {
     expect(referenceFromId(rows, 'JT-20260104-0012')).toBeNull()
     expect(referenceFromId(rows, '99999')).toBeNull()
+  })
+})
+
+describe('normaliseThreadItem — federated string ids', () => {
+  it('parses the numeric id out of "message-123" thread items', () => {
+    const item = {
+      id: 'message-123',
+      type: 'message',
+      at: '2026-01-01T10:00:00Z',
+      sent_at: '2026-01-01T10:00:00Z',
+      read_at: null,
+      actor: { role: 'manager', name: 'Amina' },
+      body: 'Your quote is ready.',
+    }
+    const normalised = normaliseThreadItem(item)
+    expect(normalised.id).toBe(123)
+    expect(normalised.sent_at).toBe('2026-01-01T10:00:00Z')
+    expect(normalised.read_at).toBeNull()
   })
 })

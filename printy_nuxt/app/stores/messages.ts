@@ -122,12 +122,36 @@ export const useMessagesStore = defineStore('messages', {
       }
     },
 
+    /** Live-refresh the role inbox without a skeleton flash. */
+    async refreshInboxSilent(role: 'buyer' | 'printer') {
+      try {
+        const api = useApi()
+        const data = await api.get<Paginated<Raw> | Raw[]>(
+          role === 'printer' ? '/shop/messages/' : '/client/messages/',
+          { silent: true },
+        )
+        this.inboxSource = role
+        const rows = Array.isArray(data) ? data : data.results
+        this.inbox = rows.map((row) => this.mapInboxRow(row, role))
+        this.unread = this.inbox.filter((row) => row.unread).length
+      } catch {
+        // Keep the last good inbox during transient failures.
+      }
+    },
+
     mapInboxRow(row: Raw, role: 'buyer' | 'printer'): InboxRow {
       const quoteRequestId = Number(row.quote_request_id ?? 0)
       const counterparty =
         role === 'buyer'
           ? String(row.shop_name ?? 'Printy')
           : String(row.client_name ?? 'Client')
+      const actionUrl = String(row.action_url ?? row.target_url ?? '')
+      const generic = /^\/app\/(?:buyer|printer)\/?(?:\?.*)?$/.test(actionUrl)
+      const ticketHref = !generic && actionUrl
+        ? actionUrl
+        : quoteRequestId
+          ? `${role === 'printer' ? '/printer/jobs' : '/buyer/jobs'}/JT-${quoteRequestId}`
+          : actionUrl || null
       return {
         id: Number(row.id ?? 0),
         key: quoteRequestId ? `qr-${quoteRequestId}` : String(row.id ?? ''),
@@ -137,7 +161,7 @@ export const useMessagesStore = defineStore('messages', {
         direction: (String(row.direction) === 'outbound' ? 'outbound' : 'inbound'),
         received_at: String(row.sent_at ?? row.created_at ?? ''),
         kind: String(row.message_type ?? 'message'),
-        ticketHref: String(row.action_url ?? row.target_url ?? '') || null,
+        ticketHref,
       }
     },
 

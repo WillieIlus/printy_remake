@@ -119,16 +119,26 @@ function normaliseQuoteItem(item: Raw | null): Quote | null {
   }
 }
 
-function normaliseThreadItem(item: Raw): Message {
+export function normaliseThreadItem(item: Raw): Message {
   const actor = (item.actor ?? {}) as Raw
   const name = str(actor.name, 'Printy')
   const body = str(item.body) || str(item.title)
   const metadata = (item.metadata ?? {}) as Raw
   const fileUrl = metadata.file_url ?? metadata.download_url ?? null
-  // Preserve the server's own fields: numeric message_id, the real sent/read
-  // timestamps and the conversation anchor — never synthesise a null read_at.
+  // Federated thread items carry string ids like "message-123" (pre-job
+  // QuoteRequestMessage rows) or numeric message_id. Preserve the real numeric
+  // id so Vue keys and read operations never see NaN.
+  const rawId = String(item.message_id ?? item.id ?? '')
+  const trailing = rawId.match(/-(\d+)$/)?.[1]
+  const messageId: number | string = /^\d+$/.test(rawId)
+    ? Number(rawId)
+    : trailing
+      ? Number(trailing)
+      : rawId || 0
+  // Preserve the server's own fields: real sent/read timestamps and the
+  // conversation anchor — never synthesise a null read_at.
   return {
-    id: Number(item.message_id ?? item.id ?? 0),
+    id: messageId,
     conversation:
       item.conversation != null && item.conversation !== '' ? String(item.conversation) : 'ticket',
     sender: {
@@ -142,7 +152,7 @@ function normaliseThreadItem(item: Raw): Message {
     attachments: fileUrl
       ? [
           {
-            id: Number(item.message_id ?? item.id ?? 0),
+            id: Number(messageId) || 0,
             name: str(metadata.file_name ?? metadata.title, 'Attachment'),
             url: String(fileUrl),
             content_type: str(metadata.content_type ?? ''),
@@ -419,7 +429,9 @@ export const useJobsStore = defineStore('jobs', {
         const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/')
         lastManagedRows = (Array.isArray(data) ? data : data.results) as Raw[]
         const rows = lastManagedRows.map((j) => normaliseTicket(j))
-        this.items = await this.mergeManagerQuotePipeline(rows)
+        this.items = await this.mergeBuyerQuoteRequests(
+          await this.mergeManagerQuotePipeline(rows),
+        )
       } catch (err) {
         this.error = (err as { message?: string }).message ?? 'Could not load Job Tickets.'
       } finally {
@@ -478,6 +490,49 @@ export const useJobsStore = defineStore('jobs', {
     },
 
     /**
+     * Buyers see the QUOTE stage too: a quote request with no ManagedJob yet
+     * is absent from `/managed-jobs/`, so a manager's reply on a quote-stage
+     * request would never appear in "My Job Tickets". Merge the buyer's own
+     * quote requests from `/calculator/buyer-quotes/` (deduped by reference;
+     * the ManagedJob row wins once the job exists).
+     */
+    async mergeBuyerQuoteRequests(rows: JobTicket[]): Promise<JobTicket[]> {
+      const auth = useAuthStore()
+      if (auth.activeRole !== 'buyer') return rows
+      try {
+        const api = useApi()
+        const data = await api.get<Raw[]>('/calculator/buyer-quotes/', { silent: true })
+        const seen = new Set(rows.map((t) => t.reference.toUpperCase()).filter(Boolean))
+        const quoteRows: JobTicket[] = []
+        for (const item of Array.isArray(data) ? data : []) {
+          if (str(item.item_type) !== 'quote_request') continue
+          const request = (item.quote_request ?? {}) as Raw
+          const ticket = normaliseTicket({
+            ticket: item.ticket,
+            reference: str(request.request_reference),
+            quote_request_id: request.id,
+            title:
+              str(request.spec_summary) ||
+              str((request.request_snapshot as Raw | undefined)?.title) ||
+              'Print request',
+            status: str(request.status) || 'pending',
+            attention: item.attention,
+            needs_attention: item.needs_attention,
+            created_at: str(item.created_at) || null,
+            updated_at: str(item.updated_at) || null,
+          } as unknown as Raw)
+          const key = ticket.reference.toUpperCase()
+          if (!key || seen.has(key)) continue
+          seen.add(key)
+          quoteRows.push(ticket)
+        }
+        return [...quoteRows, ...rows]
+      } catch {
+        return rows
+      }
+    },
+
+    /**
      * Live refresh for the shared connection: re-pull the list without
      * touching `loading` (no skeleton flash) and swap in the new rows.
      */
@@ -487,7 +542,9 @@ export const useJobsStore = defineStore('jobs', {
         const data = await api.get<Paginated<JobTicket> | Raw[]>('/managed-jobs/', { silent: true })
         lastManagedRows = (Array.isArray(data) ? data : data.results) as Raw[]
         const rows = lastManagedRows.map((j) => normaliseTicket(j))
-        const next = await this.mergeManagerQuotePipeline(rows)
+        const next = await this.mergeBuyerQuoteRequests(
+          await this.mergeManagerQuotePipeline(rows),
+        )
         const signature = next.map((t) => t.reference).join('|')
         const current = this.items.map((t) => t.reference).join('|')
         if (signature !== current || next.length !== this.items.length) {

@@ -3,14 +3,14 @@ import { legacyRoute } from './legacyRoutes'
 
 describe('legacyRoute — backend /app/* deep links', () => {
   it('maps buyer order links by type', () => {
-    expect(legacyRoute('/app/buyer/orders/7?type=request')).toBe('/buyer/jobs/7?type=request')
+    expect(legacyRoute('/app/buyer/orders/7?type=request')).toBe('/buyer/jobs/JT-7?type=request')
     expect(legacyRoute('/app/buyer/orders/7')).toBe('/buyer/jobs/7')
   })
 
   it('maps buyer jobs, requests and quotes onto the unified ticket view', () => {
     expect(legacyRoute('/app/buyer/jobs/12')).toBe('/buyer/jobs/12')
-    expect(legacyRoute('/app/buyer/requests/9')).toBe('/buyer/jobs/9')
-    expect(legacyRoute('/app/buyer/quotes/9/')).toBe('/buyer/jobs/9')
+    expect(legacyRoute('/app/buyer/requests/9')).toBe('/buyer/jobs/JT-9')
+    expect(legacyRoute('/app/buyer/quotes/9/')).toBe('/buyer/jobs/JT-9')
   })
 
   it('maps the buyer workspace and its quote tab', () => {

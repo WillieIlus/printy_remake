@@ -2,12 +2,16 @@
 import { useLive, onLiveChange } from '~/composables/useLive'
 import { useJobsStore } from '~/stores/jobs'
 import { useNotificationStore } from '~/stores/notifications'
+import { useMessagesStore } from '~/stores/messages'
+import { useAuthStore } from '~/stores/auth'
 import AppHeader from '~/components/shared/AppHeader.vue'
 import AppSidebar from '~/components/shared/AppSidebar.vue'
 import MobileNavigation from '~/components/shared/MobileNavigation.vue'
 import BaseToastHost from '~/components/ui/BaseToastHost.vue'
 const jobs = useJobsStore()
+const auth = useAuthStore()
 const notifications = useNotificationStore()
+const messages = useMessagesStore()
 const { connection: liveConnection } = useLive()
 
 onLiveChange((type) => {
@@ -15,8 +19,11 @@ onLiveChange((type) => {
   // active ticket (its thread rides along); notifications refresh badge+list.
   void jobs.refreshSilent()
   if (type !== 'typing' && jobs.current) void jobs.refreshCurrent()
-  if (type === 'notification' || type === 'changed') {
+  if (['notification', 'changed', 'message', 'read'].includes(type)) {
     void notifications.fetchUnreadCount()
+    const audience =
+      auth.activeRole === 'printer' ? 'printer' : auth.activeRole === 'buyer' ? 'buyer' : null
+    if (audience) void messages.refreshInboxSilent(audience)
   }
   if (type === 'notification') void notifications.fetchAll().catch(() => null)
 })
