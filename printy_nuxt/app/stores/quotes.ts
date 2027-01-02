@@ -186,7 +186,7 @@ export const useQuotesStore = defineStore('quotes', {
 
     async acceptQuote(quoteId: number) {
       const api = useApi()
-      return api.post<Quote>(`/quotes/${quoteId}/accept/`)
+      return api.post<Quote>(`/client/responses/${quoteId}/accept/`)
     },
 
     async rejectQuote(responseId: number, reason: string, message?: string) {
