@@ -20,7 +20,7 @@ async function submit() {
   sending.value = true
   try {
     const api = useApi()
-    await api.post('/contact/', form)
+    await api.post('/contact/submit/', form)
     sent.value = true
   } catch (err) {
     error.value = (err as { message?: string }).message ?? 'Could not send your message.'
