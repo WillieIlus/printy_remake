@@ -40,7 +40,25 @@ type Raw = Record<string, unknown>
 /* ------------------------------------------------------------------ */
 
 function str(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : value == null ? fallback : String(value)
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  // Never render "[object Object]" in a title, name or reference.
+  return fallback
+}
+
+/** Compose a readable ticket title from `_buyer_spec_summary()` rows. */
+export function titleFromSpec(summary: unknown, fallback = 'Print request'): string {
+  if (typeof summary === 'string' && summary.trim()) return summary.trim()
+  const rows = Array.isArray(summary)
+    ? summary
+    : summary && typeof summary === 'object'
+      ? [summary]
+      : []
+  const first = rows[0] as Raw | undefined
+  if (!first) return fallback
+  const product = str(first.product_name) || str(first.title) || 'Print job'
+  const quantity = Number(first.quantity ?? 0)
+  return quantity > 0 ? `${quantity} × ${product}` : product
 }
 
 function mapActivityState(state: string): ProductionActivityState['state'] {
@@ -507,15 +525,27 @@ export const useJobsStore = defineStore('jobs', {
         for (const item of Array.isArray(data) ? data : []) {
           if (str(item.item_type) !== 'quote_request') continue
           const request = (item.quote_request ?? {}) as Raw
+          const latest = (request.latest_response ?? null) as Raw | null
+          const price = latest && latest.total != null
+            ? {
+                legacy_type: 'quote',
+                code: str(latest.quote_reference),
+                status: str(latest.status),
+                price: { amount: latest.total, currency: 'KES' },
+              }
+            : null
           const ticket = normaliseTicket({
             ticket: item.ticket,
             reference: str(request.request_reference),
             quote_request_id: request.id,
             title:
-              str(request.spec_summary) ||
-              str((request.request_snapshot as Raw | undefined)?.title) ||
-              'Print request',
+              titleFromSpec(
+                request.spec_summary ?? (request.request_snapshot as Raw | undefined)?.title,
+                `Print request #${str(request.id) || str(request.request_reference)}`,
+              ),
+            buyer: { first_name: 'Your', last_name: 'request' },
             status: str(request.status) || 'pending',
+            quote: price,
             attention: item.attention,
             needs_attention: item.needs_attention,
             created_at: str(item.created_at) || null,

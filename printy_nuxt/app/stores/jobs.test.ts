@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normaliseTicket, normaliseThreadItem, referenceFromId } from './jobs'
+import { normaliseTicket, normaliseThreadItem, referenceFromId, titleFromSpec } from './jobs'
 
 /**
  * Fixtures mirror the two real payload shapes:
@@ -262,5 +262,20 @@ describe('normaliseThreadItem — federated string ids', () => {
     expect(normalised.id).toBe(123)
     expect(normalised.sent_at).toBe('2026-01-01T10:00:00Z')
     expect(normalised.read_at).toBeNull()
+  })
+})
+
+describe('titleFromSpec — buyer quote request titles', () => {
+  it('composes quantity and product from spec_summary rows', () => {
+    expect(
+      titleFromSpec([{ product_name: 'Business Cards', quantity: 500, spec_text: 'Matt' }]),
+    ).toBe('500 × Business Cards')
+    expect(titleFromSpec([])).toBe('Print request')
+    expect(titleFromSpec('Custom title')).toBe('Custom title')
+  })
+
+  it('never turns object payloads into "[object Object]"', () => {
+    const ticket = normaliseTicket({ title: { product_name: 'Flyers' }, reference: 'JT-1' })
+    expect(ticket.title).toBe('Job Ticket')
   })
 })
