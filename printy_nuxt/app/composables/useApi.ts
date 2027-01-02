@@ -68,8 +68,17 @@ function csrfToken(): string {
 }
 
 function roleHeader(): Record<string, string> {
-  const role = (globalThis as unknown as { __printy_role__?: string })
+  // Source of truth is the auth store's active role (the role switcher calls
+  // auth.setRole). The legacy global is honoured only as an override.
+  let role = (globalThis as unknown as { __printy_role__?: string })
     .__printy_role__
+  if (!role) {
+    try {
+      role = useAuthStore().activeRole ?? undefined
+    } catch {
+      role = undefined
+    }
+  }
   if (!role) return {}
   const value = ROLE_TO_BACKEND_ROLE[role] ?? role
   return { 'X-Printy-Active-Role': value }

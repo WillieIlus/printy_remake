@@ -622,7 +622,12 @@ export const useJobsStore = defineStore('jobs', {
           // resolution — the client cannot see every assignment a link targets.
           raw = await api.get<Raw>(`/tickets/${encodeURIComponent(endpointRef)}/`)
         } catch (err) {
-          if (!numeric || (err as { status?: number }).status !== 404) throw err
+          // 404: numeric id unknown to the server's resolver. 403: the id
+          // collides with a different ticket the caller cannot open (namespace
+          // overlap between managed-job / assignment / quote-request ids). Both
+          // retry via the caller's own managed-job list.
+          const status = (err as { status?: number }).status
+          if (!numeric || (status !== 404 && status !== 403)) throw err
           // Fallback for backends without the numeric route: resolve from
           // `/managed-jobs/` (cached) and retry with the canonical reference.
           let resolved = referenceFromId(lastManagedRows, endpointRef)

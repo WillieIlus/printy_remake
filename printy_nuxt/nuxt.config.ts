@@ -5,9 +5,13 @@ import tailwindcss from '@tailwindcss/vite'
 const publicApiBase = process.env.NUXT_PUBLIC_API_BASE || process.env.NUXT_PUBLIC_API_BASE_URL || ''
 
 // A static build has no server to proxy through, so it needs to know where printy_api is.
+// When unset we default to the production API origin instead of failing the build
+// (DO push-to-deploy can build without the BUILD_TIME env from the app spec).
+const PRODUCTION_API_BASE = 'https://api.printy.ke/api'
 if (process.argv.includes('generate') && !publicApiBase) {
-  throw new Error('Set NUXT_PUBLIC_API_BASE (for example https://api.printy.ke/api) before building the static site.')
+  console.warn(`[nuxt.config] NUXT_PUBLIC_API_BASE not set; defaulting to ${PRODUCTION_API_BASE}`)
 }
+const resolvedPublicApiBase = publicApiBase || (process.argv.includes('generate') ? PRODUCTION_API_BASE : '')
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
@@ -41,7 +45,7 @@ export default defineNuxtConfig({
       // Static builds: absolute API origin the browser calls directly.
       // Leave empty to use the relative /api path (proxied by Nitro in dev,
       // or by the deployment's reverse proxy in production).
-      apiBase: publicApiBase,
+      apiBase: resolvedPublicApiBase,
       siteName: 'Printy',
     },
   },
