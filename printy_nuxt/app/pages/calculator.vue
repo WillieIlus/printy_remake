@@ -306,7 +306,7 @@ const estimateNote = computed(() => {
   if (!data.can_calculate) {
     return (
       data.message ??
-      (data.missing_fields.length
+      (data.missing_fields?.length
         ? `Add ${data.missing_fields.join(', ').replace(/_/g, ' ')} to see a price.`
         : 'Add more spec details to see a price.')
     )
