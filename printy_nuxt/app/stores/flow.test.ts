@@ -58,6 +58,7 @@ const api = {
 
 ;(globalThis as any).useApi = () => api
 import { useJobsStore } from '~/stores/jobs'
+import { resolvePublicApiBase } from '~/composables/useApi'
 import { useAuthStore } from '~/stores/auth'
 
 describe('buyer listing + opening flow', () => {
@@ -86,5 +87,21 @@ describe('buyer listing + opening flow', () => {
     expect(jobs.messages.length).toBe(1)
     expect(jobs.messages[0]?.id).toBe(123)
     expect(jobs.ticketReference).toBe('JT-20261228-0086')
+  })
+})
+
+describe('resolvePublicApiBase', () => {
+  it('uses the baked-in build env when present', () => {
+    expect(resolvePublicApiBase('https://api.printy.ke/api/', 'printy.ke')).toBe('https://api.printy.ke/api')
+  })
+
+  it('falls back to the production API origin on printy.ke', () => {
+    expect(resolvePublicApiBase('', 'printy.ke')).toBe('https://api.printy.ke/api')
+    expect(resolvePublicApiBase('', 'www.printy.ke')).toBe('https://api.printy.ke/api')
+  })
+
+  it('keeps the relative /api proxy locally', () => {
+    expect(resolvePublicApiBase('', 'localhost')).toBe('/api')
+    expect(resolvePublicApiBase('', '127.0.0.1')).toBe('/api')
   })
 })
