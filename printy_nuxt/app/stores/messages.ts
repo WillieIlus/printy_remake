@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { Paginated } from '~/types'
+import { useAuthStore } from '~/stores/auth'
 
 export interface InboxRow {
   id: number
@@ -80,6 +81,16 @@ export const useMessagesStore = defineStore('messages', {
       this.error = null
       try {
         const api = useApi()
+        const auth = useAuthStore()
+        // Deep-link into the viewer's own ticket detail, not the API path.
+        const base =
+          auth.activeRole === 'admin'
+            ? '/admin/tickets/'
+            : auth.activeRole === 'printer'
+              ? '/printer/jobs/'
+              : auth.activeRole === 'buyer'
+                ? '/buyer/jobs/'
+                : '/manager/jobs/'
         const data = await api.get<Paginated<Raw> | Raw[]>('/managed-jobs/')
         this.inboxSource = 'threads'
         const rows = Array.isArray(data) ? data : data.results
@@ -96,7 +107,11 @@ export const useMessagesStore = defineStore('messages', {
             direction: 'inbound' as const,
             received_at: String(row.updated_at ?? row.created_at ?? ''),
             kind: 'ticket',
-            ticketHref: reference ? `/tickets/${reference}` : null,
+            // The server's own deep link wins; fall back to the viewer's
+            // ticket detail route.
+            ticketHref:
+              String(row.action_url ?? row.target_url ?? '') ||
+              (reference ? `${base}${reference}` : null),
           }
         })
         this.unread = this.inbox.filter((row) => row.unread).length
@@ -122,7 +137,7 @@ export const useMessagesStore = defineStore('messages', {
         direction: (String(row.direction) === 'outbound' ? 'outbound' : 'inbound'),
         received_at: String(row.sent_at ?? row.created_at ?? ''),
         kind: String(row.message_type ?? 'message'),
-        ticketHref: null,
+        ticketHref: String(row.action_url ?? row.target_url ?? '') || null,
       }
     },
 

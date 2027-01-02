@@ -1,14 +1,24 @@
 <script setup lang="ts">
 import { useLive, onLiveChange } from '~/composables/useLive'
 import { useJobsStore } from '~/stores/jobs'
+import { useNotificationStore } from '~/stores/notifications'
 import AppHeader from '~/components/shared/AppHeader.vue'
 import AppSidebar from '~/components/shared/AppSidebar.vue'
 import MobileNavigation from '~/components/shared/MobileNavigation.vue'
 import BaseToastHost from '~/components/ui/BaseToastHost.vue'
 const jobs = useJobsStore()
+const notifications = useNotificationStore()
 const { connection: liveConnection } = useLive()
-onLiveChange(() => {
+
+onLiveChange((type) => {
+  // Every event: silent list refresh. Message/read events also re-pull the
+  // active ticket (its thread rides along); notifications refresh badge+list.
   void jobs.refreshSilent()
+  if (type !== 'typing' && jobs.ticketReference) void jobs.refreshCurrent()
+  if (type === 'notification' || type === 'changed') {
+    void notifications.fetchUnreadCount()
+  }
+  if (type === 'notification') void notifications.fetchAll().catch(() => null)
 })
 </script>
 

@@ -189,11 +189,13 @@ export const useQuotesStore = defineStore('quotes', {
       return api.post<Quote>(`/quotes/${quoteId}/accept/`)
     },
 
-    async rejectQuote(responseId: number, reason: string) {
+    async rejectQuote(responseId: number, reason: string, message?: string) {
       const api = useApi()
-      return api.post(`/client/responses/${responseId}/reply/`, {
-        body: reason,
-        kind: 'rejected',
+      // The server's reject action takes { reason } plus an optional message —
+      // the reply endpoint's message/message_type contract does not apply here.
+      return api.post(`/client/responses/${responseId}/reject/`, {
+        reason,
+        ...(message ? { message } : {}),
       })
     },
   },

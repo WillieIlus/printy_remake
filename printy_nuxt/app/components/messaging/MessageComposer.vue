@@ -2,10 +2,16 @@
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseIconButton from '~/components/ui/BaseIconButton.vue'
 
-const props = withDefaults(defineProps<{ sending?: boolean; disabled?: boolean }>(), {
-  sending: false,
-  disabled: false,
-})
+const props = withDefaults(
+  defineProps<{ sending?: boolean; disabled?: boolean; attachments?: boolean }>(),
+  {
+    sending: false,
+    disabled: false,
+    // Message attachment upload has no backend endpoint yet — the control
+    // stays hidden unless a caller explicitly enables it.
+    attachments: false,
+  },
+)
 
 const emit = defineEmits<{ send: [body: string, file: File | null] }>()
 
@@ -37,10 +43,10 @@ function onFile(event: Event) {
       </button>
     </div>
     <div class="flex items-end gap-2">
-      <BaseIconButton label="Attach file" @click="fileInput?.click()">
+      <BaseIconButton v-if="attachments" label="Attach file" @click="fileInput?.click()">
         <span aria-hidden="true">⌒</span>
       </BaseIconButton>
-      <input ref="fileInput" type="file" class="sr-only" aria-label="Attach a file" @change="onFile" />
+      <input v-if="attachments" ref="fileInput" type="file" class="sr-only" aria-label="Attach a file" @change="onFile" />
       <textarea
         v-model="body"
         rows="2"

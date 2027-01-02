@@ -70,9 +70,11 @@ export const useNotificationStore = defineStore('notifications', {
     },
 
     async markRead(id: number) {
+      const item = this.items.find((n) => n.id === id)
+      // Already read: no server call, no badge change.
+      if (item?.read) return
       const api = useApi()
       await api.patch(`/me/notifications/${id}/mark-read/`)
-      const item = this.items.find((n) => n.id === id)
       if (item) item.read = true
       this.unreadCount = Math.max(0, this.unreadCount - 1)
     },

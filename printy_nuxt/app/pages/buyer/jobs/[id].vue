@@ -445,8 +445,13 @@ const nextAction = computed(() => jobs.nextAction)
           <div class="mt-4">
             <MessageComposer
               :sending="sendingMessage"
+              :disabled="!ticket.id"
               @send="(body) => ((messageBody = body), sendMessage())"
             />
+            <p v-if="!ticket.id" class="mt-2 text-[11px] text-muted">
+              Messaging opens once this request becomes a Job Ticket — quote-stage
+              replies continue through the quote itself.
+            </p>
           </div>
         </RaisedSurface>
 
