@@ -25,6 +25,8 @@ import { useJobsStore } from '~/stores/jobs'
 import { useArtworkStore } from '~/stores/artwork'
 import { useAuthStore } from '~/stores/auth'
 import { useToastStore } from '~/stores/toast'
+import { useMessagesStore } from '~/stores/messages'
+import type { Message } from '~/types'
 import { formatKes } from '~/utils/format'
 
 definePageMeta({ layout: 'app', role: 'buyer' })
@@ -45,6 +47,43 @@ const sendingMessage = ref(false)
 const ticket = computed(() => jobs.current)
 const loading = computed(() => jobs.loadingCurrent)
 const messages = computed(() => jobs.messages)
+const inbox = useMessagesStore()
+
+/**
+ * Quote-stage replies written by a manager via `POST /shop/responses/<id>/reply/`
+ * are stored with `sender_role='shop'`, which the ticket projection's buyer
+ * filter currently excludes. Fold this request's `/client/messages/` rows into
+ * the conversation until the backend includes them in `thread`.
+ */
+const threadMessages = computed<Message[]>(() => {
+  const qrId = jobs.quoteRequestId
+  const ref = ticket.value?.reference
+  const extras = inbox.inbox.filter((row) => {
+    const rowQr = Number(row.key.replace(/^qr-/, ''))
+    return Boolean((qrId && rowQr === qrId) || (ref && row.ticketHref?.endsWith(`/${ref}`)))
+  })
+  if (!extras.length) return messages.value
+  const seen = new Set(messages.value.map((m) => `${m.sent_at}|${m.body}`))
+  const fromInbox: Message[] = extras
+    .filter((row) => !seen.has(`${row.received_at}|${row.snippet}`))
+    .map((row) => ({
+      id: `inbox-${row.id}`,
+      conversation: 'ticket',
+      sender: {
+        id: 0,
+        first_name: row.title || 'Your manager',
+        last_name: '',
+        role: 'manager',
+      },
+      sender_role: 'manager',
+      body: row.snippet,
+      attachments: [],
+      sent_at: row.received_at,
+      read_at: row.read_at ?? null,
+      kind: 'message',
+    }))
+  return [...messages.value, ...fromInbox].sort((a, b) => a.sent_at.localeCompare(b.sent_at))
+})
 
 const payment = computed(() => ticket.value?.payment ?? null)
 const quote = computed(() => ticket.value?.quote ?? null)
@@ -55,6 +94,7 @@ const showDelivery = computed(() => ticket.value?.current_stage === 'delivery')
 
 async function load() {
   await jobs.fetchByReference(reference.value)
+  void inbox.refreshInboxSilent('buyer')
   if (ticket.value?.id) {
     try {
       await artwork.fetchVersions(ticket.value.id)
@@ -438,7 +478,7 @@ const nextAction = computed(() => jobs.nextAction)
         <RaisedSurface class="p-4 sm:p-5">
           <p class="label-caps mb-3">Ticket conversation</p>
           <MessageThread
-            :messages="messages"
+            :messages="threadMessages"
             :viewer-role="auth.activeRole"
             :loading="sendingMessage"
           />

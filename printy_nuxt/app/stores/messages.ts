@@ -9,6 +9,8 @@ export interface InboxRow {
   title: string
   snippet: string
   unread: boolean
+  /** Server read timestamp, when the backend supplies one. */
+  read_at?: string | null
   direction: 'inbound' | 'outbound'
   received_at: string
   kind: string
@@ -158,6 +160,7 @@ export const useMessagesStore = defineStore('messages', {
         title: counterparty,
         snippet: String(row.snippet ?? row.body ?? ''),
         unread: row.read_at == null,
+        read_at: (row.read_at as string | null) ?? null,
         direction: (String(row.direction) === 'outbound' ? 'outbound' : 'inbound'),
         received_at: String(row.sent_at ?? row.created_at ?? ''),
         kind: String(row.message_type ?? 'message'),
