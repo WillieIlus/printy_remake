@@ -49,6 +49,15 @@ export function authErrorMessage(err: unknown, fallback: string): string {
   return e?.message || fallback
 }
 
+/** Body of a 201 from POST /auth/register/<kind>/ (accounts/views.py RegisterView). */
+export interface RegistrationResult {
+  detail: string
+  email: string
+  verification_required: boolean
+  resend_available: boolean
+  activation_email_sent: boolean
+}
+
 /**
  * Authentication store. The backend holds the JWT in httpOnly cookies, so this
  * store keeps only the *identity* and the derived role — never a token.
@@ -155,6 +164,12 @@ export const useAuthStore = defineStore('auth', {
       await navigateTo('/auth/sign-in')
     },
 
+    /**
+     * Create the account. Returns the backend's registration result (201 body:
+     * `email`, `verification_required`, ...) or null on failure. Sign-up does
+     * not start a session: with mandatory email verification the user must
+     * open the emailed link before they can sign in.
+     */
     async register(payload: Record<string, unknown>, kind: 'buyer' | 'manager' | 'printer') {
       this.loading = true
       this.error = null
@@ -166,11 +181,10 @@ export const useAuthStore = defineStore('auth', {
             : kind === 'manager'
               ? '/auth/register/partner/'
               : '/auth/register/production/'
-        await api.post(path, payload)
-        return true
+        return await api.post<RegistrationResult>(path, payload)
       } catch (err) {
         this.error = (err as { message?: string }).message ?? 'Registration failed.'
-        return false
+        return null
       } finally {
         this.loading = false
       }
