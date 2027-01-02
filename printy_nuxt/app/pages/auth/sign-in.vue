@@ -3,6 +3,7 @@ import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseInput from '~/components/ui/BaseInput.vue'
 import BaseErrorState from '~/components/ui/BaseErrorState.vue'
 import { roleHome } from '~/utils/navigation'
+import { clearPendingPrinterApplicant, readPendingPrinterApplicant } from '~/utils/printerApplicant'
 
 definePageMeta({ layout: 'auth', public: true })
 
@@ -47,6 +48,17 @@ async function submit() {
 
   const ok = await auth.signIn(identifier, password.value, method.value)
   if (ok) {
+    // A printer applicant whose shop is not created yet resumes on onboarding
+    // (shop creation with retry), never in the buyer workspace.
+    const pending = readPendingPrinterApplicant()
+    if (pending) {
+      if (auth.activeRole === 'printer') {
+        clearPendingPrinterApplicant()
+      } else {
+        await navigateTo('/onboarding')
+        return
+      }
+    }
     // Middleware sends ?redirect=, the guest calculator sends ?next= —
     // accept both so post-sign-in returns land where the user came from.
     const rawQuery = (route.query.redirect ?? route.query.next) as string | string[] | undefined

@@ -40,6 +40,7 @@ const api = {
     calls.push(url)
     if (url === '/managed-jobs/') return [managedRow]
     if (url === '/calculator/buyer-quotes/') return [quoteRequest]
+    if (url === '/auth/me/') return { role: 'client', active_role: 'production', primary_role: 'client', roles: ['client', 'production'], first_name: 'Rift', last_name: 'P', email: 'rift@printy.ke', id: 3 }
     if (url === '/managed-jobs/99/card/') return { jobs: [{ id: 99, code: 'QR-20261201-0005', title: 'Posters A2' }] }
     if (url.startsWith('/tickets/')) return {
       reference: 'JT-20261228-0086',
@@ -145,5 +146,33 @@ describe('managed-job list rows', () => {
     expect(rows[0].ticket_reference).toBe('QR-20261201-0005')
     expect(rows[0].title).toBe('Posters A2')
     expect(calls).toContain('/managed-jobs/99/card/')
+  })
+})
+
+describe('role selection and session refresh', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('keeps the selected active role on session refresh (not the primary role)', async () => {
+    const auth = useAuthStore()
+    await auth.fetchSession()
+    expect(auth.activeRole).toBe('printer')
+  })
+
+  it('lists only the roles the account holds', async () => {
+    const auth = useAuthStore()
+    await auth.fetchSession()
+    expect(auth.heldRoles).toEqual(['buyer', 'printer'])
+  })
+
+  it('refuses to select a role the account does not hold', async () => {
+    const auth = useAuthStore()
+    auth.user = { id: 9, email: 'x@y.ke', roles: ['client'] } as any
+    auth.role = 'buyer'
+    auth.setRole('manager')
+    expect(auth.activeRole).toBe('buyer')
+    auth.setRole('buyer')
+    expect(auth.activeRole).toBe('buyer')
   })
 })
