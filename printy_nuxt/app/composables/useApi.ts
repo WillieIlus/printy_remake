@@ -2,6 +2,7 @@ import { ofetch } from 'ofetch'
 import type { FetchOptions } from 'ofetch'
 import type { ApiError } from '~/types'
 import { useAuthStore } from '~/stores/auth'
+import { ROLE_TO_BACKEND_ROLE } from '~/utils/roles'
 
 /**
  * Central API client for the Django REST Framework backend.
@@ -67,7 +68,7 @@ function csrfToken(): string {
   return value ? decodeURIComponent(value) : ''
 }
 
-function roleHeader(): Record<string, string> {
+export function roleHeader(): Record<string, string> {
   // Source of truth is the auth store's active role (the role switcher calls
   // auth.setRole). The legacy global is honoured only as an override.
   let role = (globalThis as unknown as { __printy_role__?: string })

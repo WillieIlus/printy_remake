@@ -7,6 +7,7 @@ import JobTicketStageRail from '~/components/job-ticket/JobTicketStageRail.vue'
 import TicketStagePanel from '~/components/job-ticket/TicketStagePanel.vue'
 import JobTicketHeader from '~/components/job-ticket/JobTicketHeader.vue'
 import BaseBadge from '~/components/ui/BaseBadge.vue'
+import { normaliseTicket } from '~/stores/jobs'
 import type { JobTicket } from '~/types'
 
 definePageMeta({ layout: 'default', public: true })
@@ -16,6 +17,9 @@ const route = useRoute()
 // /track?code=<CODE>; prefill and run the lookup automatically.
 const initialCode = typeof route.query.code === 'string' ? route.query.code.trim() : ''
 const code = ref(initialCode)
+// Signed-out lookups must prove the job's phone number (backend Law 11):
+// GET /track/<code>/?phone=<number on the job>.
+const phone = ref(typeof route.query.phone === 'string' ? route.query.phone.trim() : '')
 const loading = ref(false)
 const error = ref<string | null>(null)
 const ticket = ref<JobTicket | null>(null)
@@ -32,7 +36,15 @@ async function search() {
   searched.value = true
   try {
     const api = useApi()
-    ticket.value = await api.get(`/track/${encodeURIComponent(code.value.trim())}/`)
+    const query = phone.value.trim() ? `?phone=${encodeURIComponent(phone.value.trim())}` : ''
+    const raw = await api.get<Record<string, unknown>>(
+      `/track/${encodeURIComponent(code.value.trim())}/${query}`,
+    )
+    // Signed-out payloads nest the ticket under `ticket` and carry the job
+    // code at top level; signed-in payloads may be the ticket itself.
+    const source = ((raw.ticket as Record<string, unknown> | null) ?? raw) as Record<string, unknown>
+    const reference = String(source.reference ?? raw.code ?? code.value.trim())
+    ticket.value = normaliseTicket({ ...source, reference })
   } catch (err) {
     error.value = (err as { message?: string }).message ?? 'We could not find that ticket.'
   } finally {
@@ -67,6 +79,14 @@ onMounted(() => {
           Track
         </BaseButton>
       </form>
+      <div class="mt-3 max-w-xs">
+        <BaseInput
+          v-model="phone"
+          type="tel"
+          placeholder="07XX XXX XXX"
+          label="Phone number on the job (if you are not signed in)"
+        />
+      </div>
 
       <BaseErrorState
         v-if="error"

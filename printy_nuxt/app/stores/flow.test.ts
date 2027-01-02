@@ -40,6 +40,7 @@ const api = {
     calls.push(url)
     if (url === '/managed-jobs/') return [managedRow]
     if (url === '/calculator/buyer-quotes/') return [quoteRequest]
+    if (url === '/managed-jobs/99/card/') return { jobs: [{ id: 99, code: 'QR-20261201-0005', title: 'Posters A2' }] }
     if (url.startsWith('/tickets/')) return {
       reference: 'JT-20261228-0086',
       quote_request_id: 86,
@@ -58,8 +59,9 @@ const api = {
 
 ;(globalThis as any).useApi = () => api
 import { useJobsStore } from '~/stores/jobs'
-import { resolvePublicApiBase } from '~/composables/useApi'
+import { resolvePublicApiBase, roleHeader } from '~/composables/useApi'
 import { useAuthStore } from '~/stores/auth'
+import { enrichRowsMissingReference, managedRowReference } from '~/stores/jobs'
 
 describe('buyer listing + opening flow', () => {
   beforeEach(() => {
@@ -103,5 +105,45 @@ describe('resolvePublicApiBase', () => {
   it('keeps the relative /api proxy locally', () => {
     expect(resolvePublicApiBase('', 'localhost')).toBe('/api')
     expect(resolvePublicApiBase('', '127.0.0.1')).toBe('/api')
+  })
+})
+
+describe('active role header', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('sends the backend role name for the selected app role', () => {
+    const auth = useAuthStore()
+    auth.setRole('buyer')
+    expect(roleHeader()).toEqual({ 'X-Printy-Active-Role': 'client' })
+    auth.setRole('manager')
+    expect(roleHeader()).toEqual({ 'X-Printy-Active-Role': 'partner' })
+    auth.setRole('printer')
+    expect(roleHeader()).toEqual({ 'X-Printy-Active-Role': 'production' })
+    auth.setRole('admin')
+    expect(roleHeader()).toEqual({ 'X-Printy-Active-Role': 'super_admin' })
+  })
+
+  it('sends no header when no role is active', () => {
+    useAuthStore().setRole(null)
+    expect(roleHeader()).toEqual({})
+  })
+})
+
+describe('managed-job list rows', () => {
+  it('resolves a reference only from the row whose own id matches', () => {
+    const rows = [{ id: 34, ticket_reference: 'JT-20261220-0079' }]
+    expect(managedRowReference(rows as any, '34')).toBe('JT-20261220-0079')
+    // 86 is a quote-request id elsewhere; it must not match managed row 34.
+    expect(managedRowReference(rows as any, '86')).toBeNull()
+  })
+
+  it('fills the reference and title from the job card when a row lacks them', async () => {
+    const rows: any[] = [{ id: 99, status: 'in_production' }]
+    await enrichRowsMissingReference(rows)
+    expect(rows[0].ticket_reference).toBe('QR-20261201-0005')
+    expect(rows[0].title).toBe('Posters A2')
+    expect(calls).toContain('/managed-jobs/99/card/')
   })
 })
